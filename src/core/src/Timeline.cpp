@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "camawesome/core/Timeline.hpp"
 
+#include "camawesome/core/Captions.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -59,11 +61,14 @@ void place(Track& t, Clip c)
 {
     if (c.start < 0) refuse("a clip cannot start before 0 s");
     const bool zoom = c.plugin == "zoom";
-    const bool plugin = !c.plugin.empty() && !zoom;
+    const bool caption = c.plugin == "caption";
+    const bool plugin = !c.plugin.empty() && !zoom && !caption;
     if (zoom && t.kind != "zoom") refuse("a zoom goes on the zoom track, not " + t.id);
     if (!zoom && t.kind == "zoom") refuse(t.id + " is the zoom track: only zooms go there");
+    if (caption && t.kind != "caption") refuse("a caption goes on the caption track, not " + t.id);
+    if (!caption && t.kind == "caption") refuse(t.id + " is the caption track: only captions go there");
     if (plugin && t.kind != "overlay") refuse("a " + c.plugin + " goes on an overlay track, not " + t.id);
-    if (!plugin && !zoom && t.kind == "overlay") refuse(t.id + " is an overlay track: only callouts go there");
+    if (!plugin && !zoom && !caption && t.kind == "overlay") refuse(t.id + " is an overlay track: only callouts go there");
     for (const auto& other : t.clips) {
         if (other.id != c.id && c.start < other.end() && other.start < c.end()) {
             refuse("clip would overlap " + other.id + " on " + t.id + " (" + std::to_string(toSeconds(other.start)) + " s to " +
@@ -117,6 +122,19 @@ Track& zoomTrack(Project& p)
     t.id = newId(p, 't');
     t.kind = "zoom";
     t.name = "Zoom";
+    p.tracks.push_back(std::move(t));
+    return p.tracks.back();
+}
+
+// The project's caption track: captions follow one another, so there is one.
+Track& captionTrack(Project& p)
+{
+    for (auto& t : p.tracks)
+        if (t.kind == "caption") return t;
+    Track t;
+    t.id = newId(p, 't');
+    t.kind = "caption";
+    t.name = "Captions";
     p.tracks.push_back(std::move(t));
     return p.tracks.back();
 }
@@ -286,7 +304,7 @@ void addTimelineCommands(CommandBus& bus, Project& p)
             });
 
     bus.add({"track.add", "Add track",
-             schema(R"({"type":"object","properties":{"kind":{"enum":["video","audio","overlay","zoom"],"default":"video"},
+             schema(R"({"type":"object","properties":{"kind":{"enum":["video","audio","overlay","zoom","caption"],"default":"video"},
                         "name":{"type":"string","default":""},"at":{"type":"integer","minimum":0}},"additionalProperties":false})")},
             [&p](const Json& a) {
                 return changing(p, [&] {
@@ -524,6 +542,87 @@ void addTimelineCommands(CommandBus& bus, Project& p)
                     c.params.update(zoomParams(a));
                     return clipJson(c);
                 });
+            });
+
+    bus.add({"caption.add", "Add a caption: text shown at the bottom of the picture (the caption track is made when needed)",
+             schema(R"({"type":"object","properties":{"start":{"type":"number","minimum":0},
+                        "duration":{"type":"number","minimum":0.1,"default":3},"text":{"type":"string","minLength":1}},
+                        "required":["start","text"],"additionalProperties":false})")},
+            [&p](const Json& a) {
+                return changing(p, [&] {
+                    Clip c;
+                    c.plugin = "caption";
+                    c.params = {{"text", a["text"]}};
+                    c.start = toMicros(a["start"]);
+                    c.duration = toMicros(a["duration"]);
+                    Track& t = captionTrack(p);
+                    c.id = newId(p, 'c');
+                    Json out = clipJson(c);
+                    out["track"] = t.id;
+                    place(t, std::move(c));
+                    return out;
+                });
+            });
+
+    bus.add({"caption.set", "Change a caption's text",
+             schema(R"({"type":"object","properties":{"clip":{"type":"string"},"text":{"type":"string","minLength":1}},
+                        "required":["clip","text"],"additionalProperties":false})")},
+            [&p](const Json& a) {
+                return changing(p, [&] {
+                    Clip& c = clipById(p, a["clip"].get<std::string>()).clip();
+                    if (c.plugin != "caption") refuse(c.id + " is not a caption");
+                    c.params["text"] = a["text"];
+                    return clipJson(c);
+                });
+            });
+
+    bus.add({"captions.import", "Add captions from SubRip (.srt) text, shifted by `offset` seconds; with `replace`, the old captions go first",
+             schema(R"({"type":"object","properties":{"srt":{"type":"string"},"offset":{"type":"number","default":0},
+                        "replace":{"type":"boolean","default":false}},
+                        "required":["srt"],"additionalProperties":false})")},
+            [&p](const Json& a) {
+                return changing(p, [&] {
+                    std::vector<Caption> captions;
+                    try {
+                        captions = parseSrt(a["srt"].get<std::string>());
+                    } catch (const std::invalid_argument& e) {
+                        refuse(e.what());
+                    }
+                    Track& t = captionTrack(p);
+                    if (a.value("replace", false)) t.clips.clear();
+                    const Micros offset = toMicros(a["offset"]);
+                    int added = 0, skipped = 0;
+                    for (const Caption& k : captions) {
+                        Clip c;
+                        c.plugin = "caption";
+                        c.params = {{"text", k.text}};
+                        c.start = k.start + offset;
+                        c.duration = k.end - k.start;
+                        if (c.start < 0) {
+                            ++skipped;
+                            continue;
+                        }
+                        // A caption over one already there (or an overlapping one in the file) is skipped.
+                        bool clash = false;
+                        for (const auto& o : t.clips) clash = clash || (c.start < o.end() && o.start < c.end());
+                        if (clash) {
+                            ++skipped;
+                            continue;
+                        }
+                        c.id = newId(p, 'c');
+                        place(t, std::move(c));
+                        ++added;
+                    }
+                    return Json{{"added", added}, {"skipped", skipped}, {"track", t.id}};
+                });
+            });
+
+    bus.add({"captions.srt", "Get the captions as SubRip (.srt) text", schema(R"({"type":"object","additionalProperties":false})"), false},
+            [&p](const Json&) {
+                CommandResult r;
+                const auto captions = projectCaptions(p);
+                r.value = {{"srt", toSrt(captions)}, {"count", captions.size()}};
+                return r;
             });
 
     bus.add({"project.get", "Get the project", schema(R"({"type":"object","additionalProperties":false})"), false},

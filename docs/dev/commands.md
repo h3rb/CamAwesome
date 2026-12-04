@@ -52,6 +52,12 @@ Tests: `tests/core/CommandBusTest.cpp`.
 | `clip.trim` | `clip`, `edge` (`start` or `end`), `to` (timeline seconds) | the clip |
 | `clip.split` | `clip`, `at` | `{left, right}` |
 | `clip.delete` | `clip` | null |
+| `caption.add` | `start`, `duration` (3), `text` | the caption, on the caption track (made when needed) |
+| `caption.set` | `clip`, `text` | the caption |
+| `captions.import` | `srt` (SubRip text), `offset` (seconds, 0), `replace` (false) | `{added, skipped, track}`: one undo step; captions that land on an existing one are skipped |
+| `captions.srt` | none | `{srt, count}`: the captions as SubRip text |
+| `captions.open` | `path` (a .srt file), `offset`, `replace` | as `captions.import` (app only) |
+| `captions.save` | `path` | `{path, count}`: writes the captions as a .srt file (app only) |
 | `clip.set-cursor` | `clip` (a recording), any of `show`, `scale` (0.25 to 8, 1 as recorded), `smooth` (seconds averaged, 0 to 1; 0 off), `clickRings` | the clip |
 | `clip.set-audio` | `clip`, any of `volume` (0 to 4, 1 as recorded), `fadeIn`, `fadeOut` (seconds; together no longer than the clip) | the clip |
 | `callout.add` | `start`, `duration` (3), `text` ("Note"), `x`, `y`, `targetX`, `targetY` (canvas pixels, 1920×1080), `color`, `textColor`, `size`, `track` (optional) | the clip, plus `track` |
@@ -63,6 +69,8 @@ Tests: `tests/core/CommandBusTest.cpp`.
 A **callout** is a plugin clip: instead of media it names a plugin (`callout`) and its params, and it lives on an `overlay` track, drawn above every video track. `clip.move`, `clip.trim`, `clip.split` and `clip.delete` work on callouts too. A callout's `in` is the animation time at its start, so the second half of a split carries on mid-animation. `callout.add` without `track` picks the lowest overlay track with room, or adds one on top, so callouts at the same time stack. Callouts and media never share a track. In the app, the selected callout shows two handles on the preview: drag the round one to move the box and the small one to move the arrow's tip. Each drag is one `callout.set`. Selecting a callout moves the playhead into it if it is outside.
 
 A **zoom** is a clip on the zoom track (made on first use, one per project, since zooms never overlap). For its length the picture shows part of the canvas, `scale` times larger around `x`, `y`, easing in from the whole picture and back out over `ease` seconds; callouts zoom with it. `clip.move`, `clip.trim`, `clip.split` and `clip.delete` work on zooms. In the app, Zoom (Z) adds one at the playhead; a selected zoom shows the whole picture with its frame drawn on it, to drag, and a Scale box on the toolbar. **Auto zoom** (`zoom.auto`, or the Auto zoom button on a selected recording with its clicks saved) groups left clicks that come within 2.5 s of each other and fit in one zoomed view, and zooms on the middle of each group from 0.7 s before its first click to 1.5 s after its last. Why: [decision 0023](../../2nd/decisions/0023%20Zoom%20clips.md).
+
+A **caption** is a clip on the caption track (one per project, since captions follow one another) with `plugin: "caption"` and its `text`. It is drawn at the bottom of the frame, over everything, up to three lines wrapped at about 44 characters, and is never zoomed. `captions.open` and `captions.save` read and write SubRip (.srt) files, the format video sites take. In the app, Caption (T) adds one at the playhead with its text ready to type, and the Captions… menu opens and saves .srt files. Why: [decision 0025](../../2nd/decisions/0025%20Captions.md).
 
 A recording's **cursor** is not in its video: the recorder saves its path and clicks in `<video>.input.jsonl`, and the editor draws it over the clip in the preview and the export, as a white arrow with a ring at each left click. `clip.set-cursor` hides it, sizes it, smooths its path or turns the rings off; the settings live in the clip's params, so a split keeps them on both halves. In the app, selecting such a recording shows Cursor, Smooth and Click rings boxes on the toolbar. Why: [decision 0024](../../2nd/decisions/0024%20Cursor%20drawn%20by%20the%20editor.md).
 

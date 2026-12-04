@@ -100,7 +100,7 @@ TEST_CASE("the timeline refuses overlaps and edits outside the media, leaving th
     CHECK(failure(bus, "clip.add", {{"track", "t9"}, {"media", "m1"}, {"start", 9}}) == "clip.add: no track t9");
     CHECK(failure(bus, "clip.add", {{"track", "t2"}, {"media", "m1"}, {"start", 9}, {"in", 5}}) ==
           "clip.add: in point is past the end of m1");
-    CHECK(failure(bus, "track.add", {{"kind", "subtitle"}}) == "params.kind: must be one of [\"video\",\"audio\",\"overlay\",\"zoom\"]");
+    CHECK(failure(bus, "track.add", {{"kind", "subtitle"}}) == "params.kind: must be one of [\"video\",\"audio\",\"overlay\",\"zoom\",\"caption\"]");
     CHECK(p.toJson() == before);
     CHECK(bus.undoLabel() == "Add clip");
 

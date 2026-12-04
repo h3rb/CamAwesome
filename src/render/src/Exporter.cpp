@@ -13,6 +13,7 @@
 #include "camawesome/render/ShapeRenderer.hpp"
 
 #include "camawesome/plugins/CursorShapes.hpp"
+#include "camawesome/plugins/CaptionShapes.hpp"
 #include "camawesome/plugins/Plugin.hpp"
 
 #include <rhi/qrhi.h>
@@ -138,6 +139,7 @@ ExportResult exportTimeline(const std::vector<ExportClip>& clips, const ExportOp
     if (!target->create()) throw std::runtime_error("could not create the export render target");
     auto compositor = std::make_unique<Compositor>(rhi.get());
     auto shapeRenderer = std::make_unique<ShapeRenderer>(rhi.get());
+    auto captionRenderer = std::make_unique<ShapeRenderer>(rhi.get()); // captions are never zoomed
 
     // Which clips are drawn and heard.
     std::vector<std::size_t> videoClips;
@@ -150,10 +152,16 @@ ExportResult exportTimeline(const std::vector<ExportClip>& clips, const ExportOp
     };
     std::map<std::string, std::unique_ptr<plugins::Plugin>> loadedPlugins;
     std::vector<Overlay> overlays;
+    std::vector<std::size_t> captionClips;
+    std::vector<plugins::Shape> captionShapes;
     for (std::size_t i = 0; i < clips.size(); ++i) {
         const auto& c = clips[i];
         if (c.durationNs <= 0 || c.startNs + c.durationNs <= options.fromNs || c.startNs >= endNs) continue;
         if (c.plugin == "zoom") continue; // zooms come in options.zooms
+        if (c.plugin == "caption") {
+            captionClips.push_back(i);
+            continue;
+        }
         if (!c.plugin.empty()) {
             auto& plugin = loadedPlugins[c.plugin];
             if (!plugin) {
@@ -283,6 +291,13 @@ ExportResult exportTimeline(const std::vector<ExportClip>& clips, const ExportOp
                                          o.plugin->lastError());
             }
         }
+        captionShapes.clear();
+        for (std::size_t i : captionClips) {
+            const auto& c = clips[i];
+            if (t < c.startNs || t >= c.startNs + c.durationNs) continue;
+            const core::Json captionParams = core::Json::parse(c.paramsJson, nullptr, false);
+            if (captionParams.is_object()) plugins::appendCaptionShapes(captionShapes, captionParams.value("text", std::string()));
+        }
         // Zoom: the part of the canvas on screen fills the frame, callouts included.
         QRectF canvasRect(0, 0, width, height);
         core::ZoomMap zoom;
@@ -300,9 +315,11 @@ ExportResult exportTimeline(const std::vector<ExportClip>& clips, const ExportOp
         QRhiResourceUpdateBatch* updates = rhi->nextResourceUpdateBatch();
         compositor->prepare(updates, target.get(), layers);
         shapeRenderer->prepare(updates, target.get(), shapes, canvasRect);
+        captionRenderer->prepare(updates, target.get(), captionShapes, QRectF(0, 0, width, height));
         cb->beginPass(target.get(), QColor(0, 0, 0), {1.0f, 0}, updates);
         compositor->draw(cb, size);
         shapeRenderer->draw(cb, size);
+        captionRenderer->draw(cb, size);
         cb->endPass();
         rhi->endOffscreenFrame();
 
@@ -386,6 +403,7 @@ ExportResult exportTimeline(const std::vector<ExportClip>& clips, const ExportOp
     recording.reset();
     // The compositor's GPU resources go before the device they live on.
     shapeRenderer.reset();
+    captionRenderer.reset();
     compositor.reset();
     target.reset();
     pass.reset();

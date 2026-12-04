@@ -28,3 +28,4 @@ Numbered, never renumbered. Superseded decisions stay, marked as such.
 | [[decisions/0022 Project-relative media paths\|0022]] | Project-relative media paths | Accepted |
 | [[decisions/0023 Zoom clips\|0023]] | Zoom clips | Accepted |
 | [[decisions/0024 Cursor drawn by the editor\|0024]] | Cursor drawn by the editor | Accepted |
+| [[decisions/0025 Captions\|0025]] | Captions | Accepted |

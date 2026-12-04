@@ -87,6 +87,20 @@ ApplicationWindow {
         onAccepted: project.saveUrl(selectedFile)
     }
     FileDialog {
+        id: srtOpenDialog
+        title: qsTr("Open captions")
+        nameFilters: [qsTr("SubRip captions (*.srt)"), qsTr("All files (*)")]
+        onAccepted: project.run("captions.open", { path: window.localPath(selectedFile) })
+    }
+    FileDialog {
+        id: srtSaveDialog
+        title: qsTr("Save captions")
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "srt"
+        nameFilters: [qsTr("SubRip captions (*.srt)")]
+        onAccepted: project.run("captions.save", { path: window.localPath(selectedFile) })
+    }
+    FileDialog {
         id: exportDialog
         title: qsTr("Export video")
         fileMode: FileDialog.SaveFile
@@ -165,6 +179,26 @@ ApplicationWindow {
             calloutText.forceActiveFocus()
             calloutText.selectAll()
         }
+    }
+    // The selected clip when it is a caption ({id, start, duration, text}), else null.
+    readonly property var selectedCaption: {
+        const id = timeline.selectedClip
+        if (id === "") return null
+        for (const c of project.captions)
+            if (c.id === id) return c
+        return null
+    }
+    function addCaption() {
+        const r = project.run("caption.add", { start: preview.position, duration: 3, text: qsTr("Caption") })
+        if (r !== undefined && r !== null) {
+            timeline.selectedClip = r.id
+            captionText.forceActiveFocus()
+            captionText.selectAll()
+        }
+    }
+    // A file dialog's URL as a local path.
+    function localPath(url) {
+        return decodeURIComponent(url.toString().replace(/^file:\/\//, "").replace(/^\/([A-Za-z]:)/, "$1"))
     }
     // S: the selected clip if there is one, else every clip under the playhead.
     function splitClips() {
@@ -310,6 +344,23 @@ ApplicationWindow {
                         ToolTip.text: qsTr("Delete the selected clip (Delete)")
                     }
                     ToolButton {
+                        text: qsTr("Caption")
+                        enabled: project.tracks.length > 0
+                        onClicked: window.addCaption()
+                        ToolTip.visible: hovered
+                        ToolTip.text: qsTr("Add a caption at the playhead, 3 s long (T)")
+                    }
+                    ToolButton {
+                        text: qsTr("Captions…")
+                        onClicked: captionsMenu.open()
+                        Menu {
+                            id: captionsMenu
+                            y: parent.height
+                            MenuItem { text: qsTr("Open .srt…"); onTriggered: srtOpenDialog.open() }
+                            MenuItem { text: qsTr("Save .srt…"); enabled: project.captions.length > 0; onTriggered: srtSaveDialog.open() }
+                        }
+                    }
+                    ToolButton {
                         text: qsTr("Callout")
                         enabled: project.tracks.length > 0
                         onClicked: window.addCallout()
@@ -373,6 +424,20 @@ ApplicationWindow {
                             textFromValue: (v, locale) => Number(v / 100).toLocaleString(locale, "f", 2) + "\u00d7"
                             valueFromText: (text, locale) => Math.round(Number.fromLocaleString(locale, text.replace(/\s*[x\u00d7]$/, "")) * 100)
                             onValueModified: project.run("zoom.set", { clip: window.selectedZoom.id, scale: value / 100 })
+                        }
+                    }
+                    TextField {
+                        id: captionText
+                        objectName: "captionText"
+                        visible: window.selectedCaption !== null
+                        Layout.preferredWidth: 320
+                        placeholderText: qsTr("Caption text")
+                        selectByMouse: true
+                        text: window.selectedCaption !== null ? window.selectedCaption.text : ""
+                        // Each finished edit is one undo step; an empty caption is refused (delete it instead).
+                        onEditingFinished: {
+                            if (window.selectedCaption !== null && text !== "" && text !== window.selectedCaption.text)
+                                project.run("caption.set", { clip: window.selectedCaption.id, text: text })
                         }
                     }
                     TextField {
@@ -517,6 +582,7 @@ ApplicationWindow {
                 hardware: window.hardware
                 clips: project.clips
                 cursors: project.cursors
+                captions: project.captions
                 overlays: project.overlays
                 // A selected zoom is edited on the whole picture, with its frame drawn over it.
                 zooms: window.selectedZoom !== null ? [] : project.zooms
@@ -748,8 +814,9 @@ ApplicationWindow {
     Shortcut { enabled: tabs.currentIndex === 1; sequence: "Right"; onActivated: preview.stepFrames(1) }
     Shortcut { enabled: tabs.currentIndex === 1; sequence: "Left"; onActivated: preview.stepFrames(-1) }
     Shortcut { enabled: tabs.currentIndex === 1; sequence: "S"; onActivated: window.splitClips() }
-    Shortcut { enabled: tabs.currentIndex === 1 && !calloutText.activeFocus; sequence: "C"; onActivated: window.addCallout() }
-    Shortcut { enabled: tabs.currentIndex === 1 && !calloutText.activeFocus; sequence: "Z"; onActivated: window.addZoom() }
+    Shortcut { enabled: tabs.currentIndex === 1 && !calloutText.activeFocus && !captionText.activeFocus; sequence: "C"; onActivated: window.addCallout() }
+    Shortcut { enabled: tabs.currentIndex === 1 && !calloutText.activeFocus && !captionText.activeFocus; sequence: "Z"; onActivated: window.addZoom() }
+    Shortcut { enabled: tabs.currentIndex === 1 && !calloutText.activeFocus && !captionText.activeFocus; sequence: "T"; onActivated: window.addCaption() }
     Shortcut { enabled: tabs.currentIndex === 1; sequences: [StandardKey.Delete, "Backspace"]; onActivated: window.deleteSelected() }
     Shortcut { enabled: tabs.currentIndex === 1; sequence: "Escape"; onActivated: timeline.selectedClip = "" }
     Shortcut { enabled: tabs.currentIndex === 1; sequences: [StandardKey.ZoomIn, "Ctrl+=", "="]; onActivated: timeline.zoomIn() }

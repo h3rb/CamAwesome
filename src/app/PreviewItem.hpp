@@ -46,6 +46,8 @@ class PreviewItem : public QQuickRhiItem {
     Q_PROPERTY(QVariantList zooms READ zooms WRITE setZooms NOTIFY zoomsChanged)
     // Recorded cursors to draw (ProjectController.cursors): [{log, track, start, in, duration, show, scale, smooth, clickRings}].
     Q_PROPERTY(QVariantList cursors READ cursors WRITE setCursors NOTIFY cursorsChanged)
+    // Captions (ProjectController.captions): [{start, duration, text}], drawn at the bottom, never zoomed.
+    Q_PROPERTY(QVariantList captions READ captions WRITE setCaptions NOTIFY captionsChanged)
 
 public:
     using Clock = std::chrono::steady_clock;
@@ -71,6 +73,8 @@ public:
     void setZooms(const QVariantList& zooms);
     QVariantList cursors() const { return cursors_; }
     void setCursors(const QVariantList& cursors);
+    QVariantList captions() const { return captions_; }
+    void setCaptions(const QVariantList& captions);
     void setCallouts(int n);
 
     Q_INVOKABLE void play();
@@ -128,6 +132,7 @@ signals:
     void overlaysChanged();
     void zoomsChanged();
     void cursorsChanged();
+    void captionsChanged();
 
 protected:
     QQuickRhiItemRenderer* createRenderer() override;
@@ -181,6 +186,13 @@ private:
     };
     std::vector<CursorClip> cursorClips_; // read by the renderer while the GUI thread is blocked
     std::map<QString, std::shared_ptr<const core::CursorPath>> cursorLogs_; // parsed once per file
+    QVariantList captions_;
+    struct CaptionClip {
+        std::int64_t startNs = 0;
+        std::int64_t endNs = 0;
+        std::string text;
+    };
+    std::vector<CaptionClip> captionClips_; // read by the renderer while the GUI thread is blocked
 };
 
 } // namespace camawesome::app

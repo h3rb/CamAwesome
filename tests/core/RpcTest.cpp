@@ -39,7 +39,7 @@ TEST_CASE("bus commands are JSON-RPC methods, with undo, redo and a command list
 
     const Json list = call(bus, R"({"jsonrpc":"2.0","id":5,"method":"commands.list"})")["result"];
     REQUIRE(list.is_array());
-    CHECK(list.size() == 15); // the timeline commands, callouts, clip sound and cursor, relinking and zooms included
+    CHECK(list.size() == 19); // the timeline commands, callouts, captions, clip sound and cursor, relinking and zooms included
 
     // A notification runs but gets no reply.
     CHECK_FALSE(rpc::handleLine(bus, R"({"jsonrpc":"2.0","method":"clip.split","params":{"clip":"c3","at":2}})").has_value());

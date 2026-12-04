@@ -258,6 +258,32 @@ void ProjectController::addProjectCommands()
                  for (const QVariant& v : missingMedia()) r.value.push_back(toJson(v.toMap()));
                  return r;
              });
+    bus_.add({"captions.open", "Add the captions of a SubRip (.srt) file, shifted by `offset` seconds; with `replace`, the old captions go first",
+              schema(R"({"type":"object","properties":{"path":{"type":"string","minLength":1},"offset":{"type":"number","default":0},
+                         "replace":{"type":"boolean","default":false}},
+                         "required":["path"],"additionalProperties":false})"),
+              false},
+             [this](const core::Json& a) {
+                 QFile f(QString::fromStdString(a["path"].get<std::string>()));
+                 if (!f.open(QIODevice::ReadOnly)) throw std::runtime_error("could not read " + a["path"].get<std::string>());
+                 core::CommandResult r;
+                 // One undoable step, refused with the reason when the file has no captions.
+                 r.value = bus_.execute("captions.import", {{"srt", f.readAll().toStdString()}, {"offset", a["offset"]}, {"replace", a["replace"]}});
+                 return r;
+             });
+    bus_.add({"captions.save", "Write the captions to a SubRip (.srt) file",
+              schema(R"({"type":"object","properties":{"path":{"type":"string","minLength":1}},"required":["path"],"additionalProperties":false})"),
+              false},
+             [this](const core::Json& a) {
+                 const core::Json srt = bus_.execute("captions.srt", core::Json::object());
+                 if (srt["count"].get<int>() == 0) throw std::runtime_error("there are no captions to save");
+                 QFile f(QString::fromStdString(a["path"].get<std::string>()));
+                 if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) throw std::runtime_error("could not write " + a["path"].get<std::string>());
+                 f.write(QByteArray::fromStdString(srt["srt"].get<std::string>()));
+                 core::CommandResult r;
+                 r.value = {{"path", a["path"]}, {"count", srt["count"]}};
+                 return r;
+             });
     bus_.add({"project.relink", "Point missing media at a file (probed first); other missing files found by name in its folder follow",
               schema(R"({"type":"object","properties":{"media":{"type":"string"},"path":{"type":"string","minLength":1}},
                          "required":["media","path"],"additionalProperties":false})"),
@@ -425,6 +451,22 @@ QVariantList ProjectController::cursors() const
                                    {QStringLiteral("scale"), s.scale},
                                    {QStringLiteral("smooth"), s.smooth},
                                    {QStringLiteral("clickRings"), s.rings}});
+        }
+    }
+    return out;
+}
+
+QVariantList ProjectController::captions() const
+{
+    QVariantList out;
+    for (const auto& track : project_.tracks) {
+        if (track.kind != "caption") continue;
+        for (const auto& c : track.clips) {
+            if (c.plugin != "caption") continue;
+            out.append(QVariantMap{{QStringLiteral("id"), QString::fromStdString(c.id)},
+                                   {QStringLiteral("start"), seconds(c.start)},
+                                   {QStringLiteral("duration"), seconds(c.duration)},
+                                   {QStringLiteral("text"), QString::fromStdString(c.params.value("text", std::string()))}});
         }
     }
     return out;

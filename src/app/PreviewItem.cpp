@@ -5,6 +5,7 @@
 #include "camawesome/render/Layout.hpp"
 
 #include "camawesome/plugins/CursorShapes.hpp"
+#include "camawesome/plugins/CaptionShapes.hpp"
 #include "camawesome/plugins/Plugin.hpp"
 #include "camawesome/render/Compositor.hpp"
 #include "camawesome/render/ShapeRenderer.hpp"
@@ -64,6 +65,7 @@ public:
         if (compositor_ == nullptr || compositorRhi_ != rhi()) {
             compositor_ = std::make_unique<render::Compositor>(rhi());
             shapes_ = std::make_unique<render::ShapeRenderer>(rhi());
+            captionRenderer_ = std::make_unique<render::ShapeRenderer>(rhi());
             compositorRhi_ = rhi();
         }
     }
@@ -126,6 +128,10 @@ public:
         runPlugins(item, t, log);
         addCursors(item, t);
         canvas_ = QRectF(origin, canvas);
+        wholeCanvas_ = canvas_;
+        captionShapes_.clear();
+        for (const auto& c : item->captionClips_)
+            if (t >= c.startNs && t < c.endNs) plugins::appendCaptionShapes(captionShapes_, c.text);
         // Zoom: the view fills the letterboxed canvas, callouts included, and nothing spills past it.
         clip_ = canvas_.toAlignedRect();
         core::ZoomMap zoom;
@@ -151,9 +157,12 @@ public:
         shapes_->setClip(clip_);
         compositor_->prepare(updates, renderTarget(), layers_);
         shapes_->prepare(updates, renderTarget(), shapeList_, canvas_);
+        captionRenderer_->setClip(clip_);
+        captionRenderer_->prepare(updates, renderTarget(), captionShapes_, wholeCanvas_);
         cb->beginPass(renderTarget(), QColor(18, 18, 20), {1.0f, 0}, updates);
         compositor_->draw(cb, renderTarget()->pixelSize());
         shapes_->draw(cb, renderTarget()->pixelSize());
+        captionRenderer_->draw(cb, renderTarget()->pixelSize());
         cb->endPass();
     }
 
@@ -238,6 +247,9 @@ private:
         double inSeconds = 0;
     };
     std::unique_ptr<render::ShapeRenderer> shapes_;
+    std::unique_ptr<render::ShapeRenderer> captionRenderer_; // captions: on the whole canvas, never zoomed
+    std::vector<plugins::Shape> captionShapes_;
+    QRectF wholeCanvas_;
     std::unique_ptr<plugins::Plugin> callout_;
     std::vector<Instance> instances_;
     int calloutCount_ = 0;
@@ -354,6 +366,23 @@ void PreviewItem::setCursors(const QVariantList& cursors)
         cursorClips_.push_back(std::move(c));
     }
     emit cursorsChanged();
+    update();
+}
+
+void PreviewItem::setCaptions(const QVariantList& captions)
+{
+    if (captions == captions_) return;
+    captions_ = captions;
+    captionClips_.clear();
+    for (const QVariant& v : captions) {
+        const QVariantMap m = v.toMap();
+        CaptionClip c;
+        c.startNs = static_cast<std::int64_t>(std::llround(m.value(QStringLiteral("start")).toDouble() * 1e9));
+        c.endNs = c.startNs + static_cast<std::int64_t>(std::llround(m.value(QStringLiteral("duration")).toDouble() * 1e9));
+        c.text = m.value(QStringLiteral("text")).toString().toStdString();
+        captionClips_.push_back(std::move(c));
+    }
+    emit captionsChanged();
     update();
 }
 
