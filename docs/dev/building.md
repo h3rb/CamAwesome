@@ -87,7 +87,12 @@ On Windows the build copies FFmpeg's DLLs next to `camawesome-cli.exe`. Without 
 | `CAMAWESOME_BUILD_APP` | `ON` | Off builds without Qt |
 | `CAMAWESOME_BUILD_TESTS` | `ON` | |
 | `CAMAWESOME_WITH_FFMPEG` | `OFF` | Links FFmpeg (LGPL shared build) for hardware encoding. Windows: `third_party/ffmpeg` or `FFMPEG_ROOT` (below) |
+| `CAMAWESOME_WITH_WHISPER` | `OFF` | Builds whisper.cpp v1.9.6 (MIT, fetched by CMake) for on-device speech to text: the Transcribe button and `captions.transcribe`. CPU only, AVX2. Needs a model at run time (below) |
 | `CAMAWESOME_WARNINGS_AS_ERRORS` | `OFF` | On in CI and release builds |
+
+## Speech models
+
+Transcription (`CAMAWESOME_WITH_WHISPER=ON`) needs a whisper.cpp model file, which is not in the repository or the installer. Download one, such as `ggml-base.en.bin` (148 MB, English) or `ggml-base.bin` (multilingual), from huggingface.co/ggerganov/whisper.cpp, and put it in `models/` next to the executable or in the user's data folder (`%APPDATA%\Entergalactic LC\CamAwesome\models` on Windows). `CAMAWESOME_WHISPER_MODEL` names a file anywhere. For development, `third_party/whisper-models/` is ignored by git.
 
 ## Packaging
 

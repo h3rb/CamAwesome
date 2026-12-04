@@ -6,6 +6,7 @@
 #include "camawesome/core/Journal.hpp"
 #include "camawesome/core/Timeline.hpp"
 
+#include "Transcription.hpp"
 #include "Waveforms.hpp"
 
 #include <QObject>
@@ -55,6 +56,10 @@ class ProjectController : public QObject {
     // Journals that another run left behind (it crashed or was killed) with changes in them:
     // [{path, file, entries, modified}], newest first. See recover() and discardRecovery().
     Q_PROPERTY(QVariantList recoverable READ recoverable NOTIFY recoverableChanged)
+    // Speech to text into captions (captions.transcribe): built in, running, and how far (0 to 100).
+    Q_PROPERTY(bool transcribeAvailable READ transcribeAvailable CONSTANT)
+    Q_PROPERTY(bool transcribing READ transcribing NOTIFY transcribeChanged)
+    Q_PROPERTY(int transcribeProgress READ transcribeProgress NOTIFY transcribeChanged)
 
 public:
     // How a file's duration and streams are found; the app probes with FFmpeg, tests pass their own.
@@ -84,6 +89,9 @@ public:
     QString filePath() const { return filePath_; }
     QString error() const { return error_; }
     QVariantList recoverable() const { return recoverable_; }
+    bool transcribeAvailable() const { return transcribe::available(); }
+    bool transcribing() const { return transcription_.running(); }
+    int transcribeProgress() const { return transcription_.progress(); }
 
     // Runs a command by name; returns its result, or an invalid QVariant (and sets error) when refused.
     Q_INVOKABLE QVariant run(const QString& name, const QVariantMap& params = {});
@@ -130,6 +138,7 @@ signals:
     void errorChanged();
     void recoverableChanged();
     void waveformsChanged();
+    void transcribeChanged();
 
 private:
     void setError(const QString& e);
@@ -151,6 +160,8 @@ private:
     bool replaying_ = false;
     QVariantList recoverable_;
     Waveforms waveforms_;
+    Transcription transcription_;
+    core::Json lastTranscription_ = core::Json::object(); // captions.transcribe-status
     int waveformVersion_ = 0;
 };
 

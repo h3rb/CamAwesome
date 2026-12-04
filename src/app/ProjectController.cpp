@@ -130,6 +130,7 @@ ProjectController::ProjectController(QObject* parent) : QObject(parent), prober_
         ++waveformVersion_;
         emit waveformsChanged();
     });
+    connect(&transcription_, &Transcription::changed, this, &ProjectController::transcribeChanged);
 }
 
 // Commands that need the app (FFmpeg probing, files on disk): for agents, the CLI and the socket. None is
@@ -269,6 +270,74 @@ void ProjectController::addProjectCommands()
                  core::CommandResult r;
                  // One undoable step, refused with the reason when the file has no captions.
                  r.value = bus_.execute("captions.import", {{"srt", f.readAll().toStdString()}, {"offset", a["offset"]}, {"replace", a["replace"]}});
+                 return r;
+             });
+    bus_.add({"captions.transcribe", "Turn a clip's speech into captions on this computer (whisper.cpp); runs in the background, see captions.transcribe-status",
+              schema(R"({"type":"object","properties":{"clip":{"type":"string"},"model":{"type":"string"},
+                         "language":{"type":"string","default":"auto"}},
+                         "required":["clip"],"additionalProperties":false})"),
+              false},
+             [this](const core::Json& a) {
+                 if (!transcribe::available()) throw std::runtime_error("this build has no speech recognition (built without whisper.cpp)");
+                 if (transcription_.running()) throw std::runtime_error("a transcription is already running");
+                 const std::string id = a["clip"].get<std::string>();
+                 const core::Clip* clip = nullptr;
+                 for (const auto& t : project_.tracks)
+                     for (const auto& c : t.clips)
+                         if (c.id == id) clip = &c;
+                 if (clip == nullptr) throw std::runtime_error("no clip " + id);
+                 const core::Media* m = project_.findMedia(clip->media);
+                 if (m == nullptr) throw std::runtime_error(id + " has no sound (it is a " + clip->plugin + ")");
+                 const QString model = Transcription::findModel(QString::fromStdString(a.value("model", std::string())));
+                 if (model.isEmpty() && a.contains("model")) throw std::runtime_error("no model file " + a["model"].get<std::string>());
+                 if (model.isEmpty()) {
+                     throw std::runtime_error(("no speech model found: put a whisper.cpp model (such as ggml-base.en.bin) in " +
+                                               Transcription::modelFolders().join(QStringLiteral(" or ")))
+                                                  .toStdString());
+                 }
+                 transcribe::Options o;
+                 o.model = model.toStdString();
+                 o.language = a["language"].get<std::string>();
+                 lastTranscription_ = {{"running", true}, {"clip", id}, {"model", o.model}};
+                 transcription_.start(QString::fromStdString(m->path), clip->in, clip->duration, clip->start, o,
+                                      [this](const Transcription::Result& r) {
+                                          lastTranscription_["running"] = false;
+                                          lastTranscription_["cancelled"] = r.cancelled;
+                                          if (!r.error.isEmpty()) {
+                                              lastTranscription_["error"] = r.error.toStdString();
+                                              setError(tr("Transcription failed: %1").arg(r.error));
+                                              return;
+                                          }
+                                          if (r.captions.empty()) {
+                                              lastTranscription_["added"] = 0;
+                                              setError(r.cancelled ? QString() : tr("No speech found in the clip"));
+                                              return;
+                                          }
+                                          // One undo step; where a caption is already there, it stays.
+                                          const QVariant added = run(QStringLiteral("captions.import"),
+                                                                     {{QStringLiteral("srt"), QString::fromStdString(core::toSrt(r.captions))}});
+                                          const QVariantMap m2 = added.toMap();
+                                          lastTranscription_["added"] = m2.value(QStringLiteral("added")).toInt();
+                                          lastTranscription_["skipped"] = m2.value(QStringLiteral("skipped")).toInt();
+                                      });
+                 core::CommandResult r;
+                 r.value = {{"started", true}, {"model", o.model}};
+                 return r;
+             });
+    bus_.add({"captions.transcribe-status", "How the last captions.transcribe went: {running, progress, added, skipped, error}",
+              schema(R"({"type":"object","additionalProperties":false})"), false},
+             [this](const core::Json&) {
+                 core::CommandResult r;
+                 r.value = lastTranscription_;
+                 r.value["progress"] = transcription_.progress();
+                 return r;
+             });
+    bus_.add({"captions.transcribe-cancel", "Stop the running transcription (the captions found so far are added)",
+              schema(R"({"type":"object","additionalProperties":false})"), false},
+             [this](const core::Json&) {
+                 transcription_.cancel();
+                 core::CommandResult r;
+                 r.value = {{"running", transcription_.running()}};
                  return r;
              });
     bus_.add({"captions.save", "Write the captions to a SubRip (.srt) file",

@@ -351,6 +351,15 @@ ApplicationWindow {
                         ToolTip.text: qsTr("Add a caption at the playhead, 3 s long (T)")
                     }
                     ToolButton {
+                        objectName: "transcribeButton"
+                        text: project.transcribing ? qsTr("Transcribing %1% (stop)").arg(project.transcribeProgress) : qsTr("Transcribe")
+                        visible: project.transcribeAvailable && (project.transcribing || window.selectedSound !== null)
+                        onClicked: project.transcribing ? project.run("captions.transcribe-cancel")
+                                                        : project.run("captions.transcribe", { clip: window.selectedSound.id })
+                        ToolTip.visible: hovered
+                        ToolTip.text: qsTr("Turn the selected clip's speech into captions, on this computer")
+                    }
+                    ToolButton {
                         text: qsTr("Captions…")
                         onClicked: captionsMenu.open()
                         Menu {
