@@ -18,7 +18,7 @@ clips ─▶ VideoDecoder per clip ─▶ Compositor (QRhi, headless D3D11) ─�
 
 ## Running it
 
-- App: **Export…** in the Preview toolbar writes 1920×1080 at 60 fps. A progress bar and **Cancel export** show while it runs.
+- App: **Export…** in the Preview toolbar opens the export settings (shape, frame rate, motion blur, captions; kept between runs), then the file dialog. A progress bar and **Cancel export** show while it runs.
 - Headless: `camawesome --export out.mp4 [--export-size 1280x720] [--export-fps 30] project.camawesome` (or video files, one per track). It prints progress and a summary, then exits with 0, 1 for a failed export, or 2 for bad input.
 - Commands: `export.start {path, width, height, fps, codec, audio, from, to, captions, framing, focusX, focusY}`, `export.status`, `export.cancel` (see [commands](commands.md)). For example, `camawesome-cli call export.start '{"path":"C:/tmp/out.mp4"}'`.
 
@@ -35,11 +35,11 @@ The check for the second one: per-second tone levels in the export match the edi
 
 The timeline is a 16:9 canvas. An export of another shape (1080 x 1920 for phones, 1080 x 1080 for feeds) places that canvas in the frame with `render::stageRect`: `fit` shows all of it as large as it fits, centred, with black bars, and nothing (a slide, a zoom) spills into the bars; `fill` covers the frame and cuts off what does not fit, keeping `focusX`, `focusY` in view (the middle by default). Everything drawn on the canvas (video, cursors, callouts and other plugins, zooms) moves with it. Captions instead are drawn larger in a tall frame (their 16:9 canvas is half as wide again as the frame, centred, so a full line still fits), a little above its bottom edge. A 16:9 size is exactly as before.
 
-In the app, the box beside Export… picks Landscape 16:9, Vertical 9:16 (cropped or whole) or Square 1:1 (cropped or whole), and the next one 30, 60 or 120 fps. 120 fps keeps every frame of a 120 fps recording; with slower sources frames repeat.
+In the app, the export settings pick Landscape 16:9, Vertical 9:16 (cropped or whole) or Square 1:1 (cropped or whole), and 30, 60 or 120 fps. 120 fps keeps every frame of a 120 fps recording; with slower sources frames repeat.
 
 ## Motion blur
 
-With `motionBlur` (the Motion blur box next to the export's frame rate), each frame is the average of 8 moments spread over half a frame around it, as a camera with a 180° shutter would see it: zooms, slides, keyframed motion, the cursor and callouts smear in the direction they move, and still things stay sharp. The moments are drawn one after another into a scene texture and added into a half-float buffer with a blend constant of 1/8 (`render::Accumulator`), then the sum is copied to the frame the encoder takes. Video frames are decoded as usual, so a moment inside one video frame shows that frame. It costs about 8 times the drawing per frame, which matters at 4K and 120 fps; decoding and encoding are unchanged. The preview does not blur.
+With `motionBlur` (Motion blur in the export settings), each frame is the average of 8 moments spread over half a frame around it, as a camera with a 180° shutter would see it: zooms, slides, keyframed motion, the cursor and callouts smear in the direction they move, and still things stay sharp. The moments are drawn one after another into a scene texture and added into a half-float buffer with a blend constant of 1/8 (`render::Accumulator`), then the sum is copied to the frame the encoder takes. Video frames are decoded as usual, so a moment inside one video frame shows that frame. It costs about 8 times the drawing per frame, which matters at 4K and 120 fps; decoding and encoding are unchanged. The preview does not blur.
 
 ## The look
 

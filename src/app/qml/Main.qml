@@ -100,6 +100,89 @@ ApplicationWindow {
         nameFilters: [qsTr("SubRip captions (*.srt)")]
         onAccepted: project.run("captions.save", { path: window.localPath(selectedFile) })
     }
+    // Export settings, kept between runs. Export… on the toolbar opens this, then the file dialog.
+    Dialog {
+        id: exportOptions
+        objectName: "exportOptions"
+        title: qsTr("Export video")
+        modal: true
+        anchors.centerIn: parent
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        Component.onCompleted: standardButton(Dialog.Ok).text = qsTr("Choose file…")
+        onAccepted: exportDialog.open()
+
+        Settings {
+            category: "export"
+            property alias shape: exportShape.currentIndex
+            property alias fps: exportFps.currentIndex
+            property alias motionBlur: exportBlur.checked
+            property alias captions: exportCaptions.currentIndex
+        }
+
+        GridLayout {
+            columns: 2
+            columnSpacing: 16
+            rowSpacing: 10
+
+            Label { text: qsTr("Shape") }
+            // Landscape as edited, or vertical and square for phones and feeds.
+            ComboBox {
+                id: exportShape
+                objectName: "exportShape"
+                Layout.preferredWidth: 240
+                textRole: "text"
+                model: [
+                    { text: qsTr("Landscape 16:9"), width: 1920, height: 1080, framing: "fit" },
+                    { text: qsTr("Vertical 9:16, cropped"), width: 1080, height: 1920, framing: "fill" },
+                    { text: qsTr("Vertical 9:16, whole"), width: 1080, height: 1920, framing: "fit" },
+                    { text: qsTr("Square 1:1, cropped"), width: 1080, height: 1080, framing: "fill" },
+                    { text: qsTr("Square 1:1, whole"), width: 1080, height: 1080, framing: "fit" }
+                ]
+            }
+            Item { Layout.preferredWidth: 1 }
+            Label {
+                Layout.preferredWidth: 240
+                wrapMode: Text.Wrap
+                opacity: 0.7
+                text: qsTr("Cropped fills the frame and cuts off the sides of the picture; whole shows all of it with bars.")
+            }
+
+            Label { text: qsTr("Frame rate") }
+            ComboBox {
+                id: exportFps
+                objectName: "exportFps"
+                Layout.preferredWidth: 240
+                model: ["30 fps", "60 fps", "120 fps"]
+                currentIndex: 1
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("120 keeps every frame of a 120 fps recording")
+            }
+
+            Label { text: qsTr("Motion blur") }
+            CheckBox {
+                id: exportBlur
+                objectName: "exportBlur"
+                text: qsTr("Blur what moves, as a camera would")
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("Zooms, slides, keyframes and the cursor. Exports take several times longer")
+            }
+
+            Label { text: qsTr("Captions") }
+            ComboBox {
+                id: exportCaptions
+                objectName: "exportCaptions"
+                Layout.preferredWidth: 240
+                textRole: "text"
+                valueRole: "value"
+                model: [
+                    { text: qsTr("In the picture"), value: "burn" },
+                    { text: qsTr("As a .srt file beside it"), value: "file" },
+                    { text: qsTr("Both"), value: "both" },
+                    { text: qsTr("Left out"), value: "none" }
+                ]
+            }
+        }
+    }
     FileDialog {
         id: exportDialog
         title: qsTr("Export video")
@@ -535,6 +618,120 @@ ApplicationWindow {
                         ToolTip.visible: hovered
                         ToolTip.text: qsTr("Zoom in at the playhead for 3 s; drag the frame on the preview to aim it (Z)")
                     }
+                    ToolSeparator {}
+                    ToolButton {
+                        text: qsTr("Undo")
+                        enabled: project.canUndo
+                        onClicked: project.undo()
+                        ToolTip.visible: hovered && project.canUndo
+                        ToolTip.text: qsTr("Undo %1 (Ctrl+Z)").arg(project.undoText)
+                    }
+                    ToolButton {
+                        text: qsTr("Redo")
+                        enabled: project.canRedo
+                        onClicked: project.redo()
+                        ToolTip.visible: hovered && project.canRedo
+                        ToolTip.text: qsTr("Redo %1 (Ctrl+Y)").arg(project.redoText)
+                    }
+                    // The look of the whole video: the picture on a background, with rounded corners and a shadow.
+                    ComboBox {
+                        id: lookBox
+                        objectName: "lookBox"
+                        Layout.preferredWidth: 150
+                        enabled: project.tracks.length > 0
+                        textRole: "text"
+                        model: [
+                            { text: qsTr("Look: full frame"), value: "" },
+                            { text: qsTr("Look: midnight"), value: "midnight" },
+                            { text: qsTr("Look: ocean"), value: "ocean" },
+                            { text: qsTr("Look: sunset"), value: "sunset" },
+                            { text: qsTr("Look: forest"), value: "forest" },
+                            { text: qsTr("Look: graphite"), value: "graphite" },
+                            { text: qsTr("Look: paper"), value: "paper" }
+                        ]
+                        currentIndex: {
+                            const l = project.look
+                            if (l.padding === undefined || l.padding <= 0) return 0
+                            for (let i = 1; i < model.length; ++i)
+                                if (model[i].value === l.background) return i
+                            return 0
+                        }
+                        onActivated: index => {
+                            const v = model[index].value
+                            project.run("project.set-look", v === "" ? { padding: 0, radius: 0, shadow: false }
+                                                                     : { padding: 0.06, radius: 22, shadow: true, background: v })
+                        }
+                        ToolTip.visible: hovered
+                        ToolTip.text: qsTr("Set the picture in on a background with rounded corners and a shadow, in the preview and the export (one undo step)")
+                    }
+                    ToolSeparator {}
+                    ToolButton {
+                        text: qsTr("Export…")
+                        visible: !exporter.exporting
+                        enabled: project.duration > 0
+                        onClicked: exportOptions.open()
+                        ToolTip.visible: hovered
+                        ToolTip.text: qsTr("Render the timeline to a video file, with every clip's sound mixed: %1, %2%3")
+                                      .arg(exportShape.currentText).arg(exportFps.currentText)
+                                      .arg(exportBlur.checked ? qsTr(", motion blur") : "")
+                    }
+                    ProgressBar {
+                        visible: exporter.exporting
+                        Layout.preferredWidth: 140
+                        value: exporter.progress
+                    }
+                    ToolButton {
+                        visible: exporter.exporting
+                        text: qsTr("Cancel export")
+                        onClicked: exporter.cancel()
+                    }
+                    Label {
+                        visible: exporter.status !== ""
+                        Layout.maximumWidth: 320
+                        elide: Text.ElideMiddle
+                        opacity: 0.8
+                        text: exporter.exporting ? qsTr("%1%").arg(Math.round(exporter.progress * 100)) : exporter.status
+                        ToolTip.visible: statusArea.containsMouse
+                        ToolTip.text: exporter.status
+                        MouseArea {
+                            id: statusArea
+                            anchors.fill: parent
+                            hoverEnabled: true
+                        }
+                    }
+                    Label {
+                        visible: text !== ""
+                        width: Math.min(implicitWidth, 420)
+                        elide: Text.ElideLeft
+                        color: "#f87171"
+                        text: project.error
+                    }
+                    ToolSeparator {}
+                    ToolButton {
+                        text: agent.listening ? (agent.clients > 0 ? qsTr("Agents: %1 connected").arg(agent.clients) : qsTr("Agents: on"))
+                                              : qsTr("Agents: off")
+                        checkable: true
+                        checked: agent.enabled
+                        enabled: !window.agentSocket
+                        onToggled: agentSettings.enabled = checked
+                        ToolTip.visible: hovered
+                        ToolTip.text: qsTr("Let local programs and AI agents edit this project through the command bus " +
+                                           "(camawesome-cli call). Only your user account can connect.\n%1").arg(agent.status)
+                    }
+                }
+            }
+
+            // The selected clip's settings, on a row of their own under the toolbar: what each kind of clip can
+            // change (a video's motion and transitions, a sound's volume and noise, a caption's words, ...).
+            ToolBar {
+                id: clipBar
+                objectName: "clipBar"
+                Layout.fillWidth: true
+                visible: timeline.selectedClip !== ""
+                background: Rectangle { color: "#232328" }
+                Flow {
+                    width: parent.width
+                    spacing: 4
                     ToolButton {
                         objectName: "autoZoomButton"
                         text: qsTr("Auto zoom")
@@ -853,7 +1050,8 @@ ApplicationWindow {
                                     ]
                                     readonly property string current: window.selectedVideo !== null && window.selectedVideo[transitionRow.modelData.type] !== undefined
                                                                       ? window.selectedVideo[transitionRow.modelData.type] : "none"
-                                    currentIndex: indexOfValue(current)
+                                    // count: so the binding runs again once the model is in (before, the box showed nothing).
+                                    currentIndex: count > 0 ? indexOfValue(current) : -1
                                     onActivated: if (currentValue !== current && !window.setTransition(currentValue, transitionLength.value / 10, transitionRow.modelData.at))
                                                      currentIndex = Qt.binding(() => indexOfValue(current))
                                     ToolTip.visible: hovered
@@ -947,154 +1145,6 @@ ApplicationWindow {
                             ToolTip.visible: hovered
                             ToolTip.text: qsTr("Take steady background noise (fans, hum, hiss) out of the selected clip's sound, in the preview and in exports")
                         }
-                    }
-                    ToolSeparator {}
-                    ToolButton {
-                        text: qsTr("Undo")
-                        enabled: project.canUndo
-                        onClicked: project.undo()
-                        ToolTip.visible: hovered && project.canUndo
-                        ToolTip.text: qsTr("Undo %1 (Ctrl+Z)").arg(project.undoText)
-                    }
-                    ToolButton {
-                        text: qsTr("Redo")
-                        enabled: project.canRedo
-                        onClicked: project.redo()
-                        ToolTip.visible: hovered && project.canRedo
-                        ToolTip.text: qsTr("Redo %1 (Ctrl+Y)").arg(project.redoText)
-                    }
-                    // The look of the whole video: the picture on a background, with rounded corners and a shadow.
-                    ComboBox {
-                        id: lookBox
-                        objectName: "lookBox"
-                        Layout.preferredWidth: 150
-                        enabled: project.tracks.length > 0
-                        textRole: "text"
-                        model: [
-                            { text: qsTr("Look: full frame"), value: "" },
-                            { text: qsTr("Look: midnight"), value: "midnight" },
-                            { text: qsTr("Look: ocean"), value: "ocean" },
-                            { text: qsTr("Look: sunset"), value: "sunset" },
-                            { text: qsTr("Look: forest"), value: "forest" },
-                            { text: qsTr("Look: graphite"), value: "graphite" },
-                            { text: qsTr("Look: paper"), value: "paper" }
-                        ]
-                        currentIndex: {
-                            const l = project.look
-                            if (l.padding === undefined || l.padding <= 0) return 0
-                            for (let i = 1; i < model.length; ++i)
-                                if (model[i].value === l.background) return i
-                            return 0
-                        }
-                        onActivated: index => {
-                            const v = model[index].value
-                            project.run("project.set-look", v === "" ? { padding: 0, radius: 0, shadow: false }
-                                                                     : { padding: 0.06, radius: 22, shadow: true, background: v })
-                        }
-                        ToolTip.visible: hovered
-                        ToolTip.text: qsTr("Set the picture in on a background with rounded corners and a shadow, in the preview and the export (one undo step)")
-                    }
-                    ToolSeparator {}
-                    ToolButton {
-                        text: qsTr("Export…")
-                        visible: !exporter.exporting
-                        enabled: project.duration > 0
-                        onClicked: exportDialog.open()
-                        ToolTip.visible: hovered
-                        ToolTip.text: qsTr("Render the timeline to an MP4 file in the shape and frame rate beside it, with every clip's sound mixed")
-                    }
-                    // The export's shape: landscape as edited, or vertical and square for phones and feeds.
-                    ComboBox {
-                        id: exportShape
-                        objectName: "exportShape"
-                        visible: !exporter.exporting
-                        Layout.preferredWidth: 200
-                        textRole: "text"
-                        model: [
-                            { text: qsTr("Landscape 16:9"), width: 1920, height: 1080, framing: "fit" },
-                            { text: qsTr("Vertical 9:16, cropped"), width: 1080, height: 1920, framing: "fill" },
-                            { text: qsTr("Vertical 9:16, whole"), width: 1080, height: 1920, framing: "fit" },
-                            { text: qsTr("Square 1:1, cropped"), width: 1080, height: 1080, framing: "fill" },
-                            { text: qsTr("Square 1:1, whole"), width: 1080, height: 1080, framing: "fit" }
-                        ]
-                        ToolTip.visible: hovered
-                        ToolTip.text: qsTr("Cropped fills the frame and cuts off the sides of the picture; whole shows all of it with bars")
-                    }
-                    ComboBox {
-                        id: exportFps
-                        objectName: "exportFps"
-                        visible: !exporter.exporting
-                        Layout.preferredWidth: 90
-                        model: ["30 fps", "60 fps", "120 fps"]
-                        currentIndex: 1
-                        ToolTip.visible: hovered
-                        ToolTip.text: qsTr("Frames per second of the export. 120 keeps every frame of a 120 fps recording")
-                    }
-                    CheckBox {
-                        id: exportBlur
-                        objectName: "exportBlur"
-                        visible: !exporter.exporting
-                        text: qsTr("Motion blur")
-                        ToolTip.visible: hovered
-                        ToolTip.text: qsTr("Blur what moves (zooms, slides, keyframes, the cursor) as a camera would. Exports take several times longer")
-                    }
-                    ComboBox {
-                        id: exportCaptions
-                        visible: !exporter.exporting
-                        Layout.preferredWidth: 190
-                        textRole: "text"
-                        valueRole: "value"
-                        model: [
-                            { text: qsTr("Captions: in picture"), value: "burn" },
-                            { text: qsTr("Captions: .srt file"), value: "file" },
-                            { text: qsTr("Captions: both"), value: "both" },
-                            { text: qsTr("Captions: none"), value: "none" }
-                        ]
-                        ToolTip.visible: hovered
-                        ToolTip.text: qsTr("What export does with caption clips: draw them into the video, write a .srt next to it, both, or leave them out")
-                    }
-                    ProgressBar {
-                        visible: exporter.exporting
-                        Layout.preferredWidth: 140
-                        value: exporter.progress
-                    }
-                    ToolButton {
-                        visible: exporter.exporting
-                        text: qsTr("Cancel export")
-                        onClicked: exporter.cancel()
-                    }
-                    Label {
-                        visible: exporter.status !== ""
-                        Layout.maximumWidth: 320
-                        elide: Text.ElideMiddle
-                        opacity: 0.8
-                        text: exporter.exporting ? qsTr("%1%").arg(Math.round(exporter.progress * 100)) : exporter.status
-                        ToolTip.visible: statusArea.containsMouse
-                        ToolTip.text: exporter.status
-                        MouseArea {
-                            id: statusArea
-                            anchors.fill: parent
-                            hoverEnabled: true
-                        }
-                    }
-                    Label {
-                        visible: text !== ""
-                        width: Math.min(implicitWidth, 420)
-                        elide: Text.ElideLeft
-                        color: "#f87171"
-                        text: project.error
-                    }
-                    ToolSeparator {}
-                    ToolButton {
-                        text: agent.listening ? (agent.clients > 0 ? qsTr("Agents: %1 connected").arg(agent.clients) : qsTr("Agents: on"))
-                                              : qsTr("Agents: off")
-                        checkable: true
-                        checked: agent.enabled
-                        enabled: !window.agentSocket
-                        onToggled: agentSettings.enabled = checked
-                        ToolTip.visible: hovered
-                        ToolTip.text: qsTr("Let local programs and AI agents edit this project through the command bus " +
-                                           "(camawesome-cli call). Only your user account can connect.\n%1").arg(agent.status)
                     }
                 }
             }
