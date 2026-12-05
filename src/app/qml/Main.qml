@@ -100,6 +100,89 @@ ApplicationWindow {
         nameFilters: [qsTr("SubRip captions (*.srt)")]
         onAccepted: project.run("captions.save", { path: window.localPath(selectedFile) })
     }
+    // Export settings, kept between runs. Export… on the toolbar opens this, then the file dialog.
+    Dialog {
+        id: exportOptions
+        objectName: "exportOptions"
+        title: qsTr("Export video")
+        modal: true
+        anchors.centerIn: parent
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        Component.onCompleted: standardButton(Dialog.Ok).text = qsTr("Choose file…")
+        onAccepted: exportDialog.open()
+
+        Settings {
+            category: "export"
+            property alias shape: exportShape.currentIndex
+            property alias fps: exportFps.currentIndex
+            property alias motionBlur: exportBlur.checked
+            property alias captions: exportCaptions.currentIndex
+        }
+
+        GridLayout {
+            columns: 2
+            columnSpacing: 16
+            rowSpacing: 10
+
+            Label { text: qsTr("Shape") }
+            // Landscape as edited, or vertical and square for phones and feeds.
+            ComboBox {
+                id: exportShape
+                objectName: "exportShape"
+                Layout.preferredWidth: 240
+                textRole: "text"
+                model: [
+                    { text: qsTr("Landscape 16:9"), width: 1920, height: 1080, framing: "fit" },
+                    { text: qsTr("Vertical 9:16, cropped"), width: 1080, height: 1920, framing: "fill" },
+                    { text: qsTr("Vertical 9:16, whole"), width: 1080, height: 1920, framing: "fit" },
+                    { text: qsTr("Square 1:1, cropped"), width: 1080, height: 1080, framing: "fill" },
+                    { text: qsTr("Square 1:1, whole"), width: 1080, height: 1080, framing: "fit" }
+                ]
+            }
+            Item { Layout.preferredWidth: 1 }
+            Label {
+                Layout.preferredWidth: 240
+                wrapMode: Text.Wrap
+                opacity: 0.7
+                text: qsTr("Cropped fills the frame and cuts off the sides of the picture; whole shows all of it with bars.")
+            }
+
+            Label { text: qsTr("Frame rate") }
+            ComboBox {
+                id: exportFps
+                objectName: "exportFps"
+                Layout.preferredWidth: 240
+                model: ["30 fps", "60 fps", "120 fps"]
+                currentIndex: 1
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("120 keeps every frame of a 120 fps recording")
+            }
+
+            Label { text: qsTr("Motion blur") }
+            CheckBox {
+                id: exportBlur
+                objectName: "exportBlur"
+                text: qsTr("Blur what moves, as a camera would")
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("Zooms, slides, keyframes and the cursor. Exports take several times longer")
+            }
+
+            Label { text: qsTr("Captions") }
+            ComboBox {
+                id: exportCaptions
+                objectName: "exportCaptions"
+                Layout.preferredWidth: 240
+                textRole: "text"
+                valueRole: "value"
+                model: [
+                    { text: qsTr("In the picture"), value: "burn" },
+                    { text: qsTr("As a .srt file beside it"), value: "file" },
+                    { text: qsTr("Both"), value: "both" },
+                    { text: qsTr("Left out"), value: "none" }
+                ]
+            }
+        }
+    }
     FileDialog {
         id: exportDialog
         title: qsTr("Export video")
@@ -999,59 +1082,11 @@ ApplicationWindow {
                         text: qsTr("Export…")
                         visible: !exporter.exporting
                         enabled: project.duration > 0
-                        onClicked: exportDialog.open()
+                        onClicked: exportOptions.open()
                         ToolTip.visible: hovered
-                        ToolTip.text: qsTr("Render the timeline to an MP4 file in the shape and frame rate beside it, with every clip's sound mixed")
-                    }
-                    // The export's shape: landscape as edited, or vertical and square for phones and feeds.
-                    ComboBox {
-                        id: exportShape
-                        objectName: "exportShape"
-                        visible: !exporter.exporting
-                        Layout.preferredWidth: 200
-                        textRole: "text"
-                        model: [
-                            { text: qsTr("Landscape 16:9"), width: 1920, height: 1080, framing: "fit" },
-                            { text: qsTr("Vertical 9:16, cropped"), width: 1080, height: 1920, framing: "fill" },
-                            { text: qsTr("Vertical 9:16, whole"), width: 1080, height: 1920, framing: "fit" },
-                            { text: qsTr("Square 1:1, cropped"), width: 1080, height: 1080, framing: "fill" },
-                            { text: qsTr("Square 1:1, whole"), width: 1080, height: 1080, framing: "fit" }
-                        ]
-                        ToolTip.visible: hovered
-                        ToolTip.text: qsTr("Cropped fills the frame and cuts off the sides of the picture; whole shows all of it with bars")
-                    }
-                    ComboBox {
-                        id: exportFps
-                        objectName: "exportFps"
-                        visible: !exporter.exporting
-                        Layout.preferredWidth: 90
-                        model: ["30 fps", "60 fps", "120 fps"]
-                        currentIndex: 1
-                        ToolTip.visible: hovered
-                        ToolTip.text: qsTr("Frames per second of the export. 120 keeps every frame of a 120 fps recording")
-                    }
-                    CheckBox {
-                        id: exportBlur
-                        objectName: "exportBlur"
-                        visible: !exporter.exporting
-                        text: qsTr("Motion blur")
-                        ToolTip.visible: hovered
-                        ToolTip.text: qsTr("Blur what moves (zooms, slides, keyframes, the cursor) as a camera would. Exports take several times longer")
-                    }
-                    ComboBox {
-                        id: exportCaptions
-                        visible: !exporter.exporting
-                        Layout.preferredWidth: 190
-                        textRole: "text"
-                        valueRole: "value"
-                        model: [
-                            { text: qsTr("Captions: in picture"), value: "burn" },
-                            { text: qsTr("Captions: .srt file"), value: "file" },
-                            { text: qsTr("Captions: both"), value: "both" },
-                            { text: qsTr("Captions: none"), value: "none" }
-                        ]
-                        ToolTip.visible: hovered
-                        ToolTip.text: qsTr("What export does with caption clips: draw them into the video, write a .srt next to it, both, or leave them out")
+                        ToolTip.text: qsTr("Render the timeline to a video file, with every clip's sound mixed: %1, %2%3")
+                                      .arg(exportShape.currentText).arg(exportFps.currentText)
+                                      .arg(exportBlur.checked ? qsTr(", motion blur") : "")
                     }
                     ProgressBar {
                         visible: exporter.exporting
