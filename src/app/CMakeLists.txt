@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Entergalactic LC
 # SPDX-License-Identifier: GPL-3.0-or-later
-qt_add_executable(camawesome WIN32 MACOSX_BUNDLE main.cpp CrashReports.cpp CrashReports.hpp PortableMode.cpp PortableMode.hpp PreviewBench.cpp PreviewBench.hpp)
+qt_add_executable(camawesome WIN32 MACOSX_BUNDLE main.cpp CrashReports.cpp CrashReports.hpp FolderMerge.hpp PortableMode.cpp PortableMode.hpp PreviewBench.cpp PreviewBench.hpp)
 
 if(WIN32)
     configure_file(camawesome.rc.in "${CMAKE_CURRENT_BINARY_DIR}/camawesome.rc" @ONLY)

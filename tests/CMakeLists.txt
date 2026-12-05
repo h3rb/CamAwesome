@@ -17,6 +17,12 @@ target_link_libraries(camawesome_tests PRIVATE CamAwesome::core CamAwesome::capt
 target_compile_definitions(camawesome_tests PRIVATE CAMAWESOME_BUILTIN_PLUGINS="${CAMAWESOME_BUILTIN_PLUGINS}")
 camawesome_set_warnings(camawesome_tests)
 target_sources(camawesome_tests PRIVATE core/TransitionsTest.cpp)
+# Moving the app's data folder: a header from the app, which needs only Qt Core (found with the app).
+if(TARGET Qt6::Core)
+    target_sources(camawesome_tests PRIVATE app/FolderMergeTest.cpp)
+    target_include_directories(camawesome_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/app)
+    target_link_libraries(camawesome_tests PRIVATE Qt6::Core)
+endif()
 # Before test discovery, which runs the executable: on a fresh Windows build nothing else has put the
 # FFmpeg DLLs next to it yet.
 camawesome_copy_ffmpeg_dlls(camawesome_tests)

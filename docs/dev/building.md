@@ -92,7 +92,7 @@ On Windows the build copies FFmpeg's DLLs next to `camawesome.exe` and `camaweso
 
 ## Speech models
 
-Transcription (`CAMAWESOME_WITH_WHISPER=ON`) needs a whisper.cpp model file, which is not in the repository or the installer. In the app, selecting a clip with sound shows **Get speech model (142 MB)** until one is installed: it downloads `ggml-base.en.bin` into the user's models folder (`speech.download` for other models). Or download one yourself, such as `ggml-base.en.bin` (148 MB, English) or `ggml-base.bin` (multilingual), from huggingface.co/ggerganov/whisper.cpp, and put it in `models/` next to the executable or in the user's data folder (`%APPDATA%\Entergalactic LC\CamAwesome\models` on Windows). `CAMAWESOME_WHISPER_MODEL` names a file anywhere. For development, `third_party/whisper-models/` is ignored by git.
+Transcription (`CAMAWESOME_WITH_WHISPER=ON`) needs a whisper.cpp model file, which is not in the repository or the installer. In the app, selecting a clip with sound shows **Get speech model (142 MB)** until one is installed: it downloads `ggml-base.en.bin` into the user's models folder (`speech.download` for other models). Or download one yourself, such as `ggml-base.en.bin` (148 MB, English) or `ggml-base.bin` (multilingual), from huggingface.co/ggerganov/whisper.cpp, and put it in `models/` next to the executable or in the user's data folder (`%APPDATA%\CamAwesome\models` on Windows). `CAMAWESOME_WHISPER_MODEL` names a file anywhere. For development, `third_party/whisper-models/` is ignored by git.
 
 ## Packaging
 

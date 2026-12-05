@@ -45,11 +45,17 @@ int main(int argc, char* argv[])
     QApplication app(argc, argv);
     const auto& info = camawesome::core::buildInfo();
     QGuiApplication::setApplicationName(QStringLiteral("CamAwesome"));
-    QGuiApplication::setOrganizationName(QStringLiteral("Entergalactic LC"));
+    // No organization name: Qt puts it in the data path (%APPDATA%\<organization>\CamAwesome), and the app's
+    // folder should be %APPDATA%\CamAwesome. QSettings falls back to the domain when the name is empty, so the
+    // settings live under CamAwesome too (HKCU\Software\CamAwesome\CamAwesome).
+    QGuiApplication::setOrganizationDomain(QStringLiteral("CamAwesome"));
     QGuiApplication::setApplicationVersion(
         QString::fromUtf8(info.version.data(), static_cast<qsizetype>(info.version.size())));
     // Before any QSettings or QML engine exists: both read the locations it sets.
     const bool portable = !camawesome::app::enablePortableMode().isEmpty();
+    // Then, before anything reads settings or the data folder (crash reports, autosaves, the QML engine).
+    if (const QString moved = camawesome::app::moveOldAppData(); !moved.isEmpty())
+        std::fprintf(stderr, "moved from the old %s folder: %s\n", camawesome::app::kOldOrganization, qPrintable(moved));
     // After the name and portable mode, which choose the folder; before anything that could crash.
     camawesome::app::CrashReports::install();
 
