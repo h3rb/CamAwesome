@@ -65,6 +65,7 @@ void RecorderController::refresh()
                 {QStringLiteral("y"), d.bounds.y},
                 {QStringLiteral("width"), d.bounds.width},
                 {QStringLiteral("height"), d.bounds.height},
+                {QStringLiteral("refreshHz"), d.refreshHz},
                 {QStringLiteral("label"), QStringLiteral("Display %1: %2×%3, %4 Hz%5")
                                               .arg(d.index + 1)
                                               .arg(d.bounds.width)

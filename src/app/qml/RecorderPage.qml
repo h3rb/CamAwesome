@@ -5,6 +5,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtCore
+import QtQuick.Dialogs
 import CamAwesome
 
 Pane {
@@ -60,11 +61,36 @@ Pane {
 
     // Before-recording preferences, kept between runs.
     Settings {
+        id: saved
         category: "recorder"
         property alias countdown: countdownBox.checked
         property alias minimize: minimizeBox.checked
         property alias addToTimeline: addToTimelineBox.checked
+        property alias fps: fpsBox.currentIndex
+        property alias systemAudio: systemAudio.checked
+        property alias format: formatBox.currentIndex
+        property string source: "display"
+        // Microphone ids, comma-separated; empty until the first recording, when the default microphone is used.
+        property string microphones: ""
+        property string camera: ""
     }
+
+    // What to record, as the radio buttons show it.
+    function sourceKind() {
+        return sourceRegion.checked ? "region" : sourceWindow.checked ? "window" : sourceNone.checked ? "none" : "display"
+    }
+
+    // Remembers the choices that are not plain properties: the source, which microphones, which webcam.
+    function remember() {
+        saved.source = sourceKind()
+        saved.microphones = selectedMics().join(",")
+        saved.camera = cameraBox.currentIndex > 0 ? cameraBox.currentText : ""
+    }
+
+    // The refresh rate of the display being recorded, or 0 when it is not a display.
+    readonly property real displayHz: (sourceDisplay.checked || sourceRegion.checked) && displayBox.currentIndex >= 0
+                                      && displayBox.currentIndex < rec.displays.length
+                                      ? rec.displays[displayBox.currentIndex].refreshHz : 0
 
     // Brings the window back once the file is closed, if it was minimized for the recording.
     property bool minimizedForRecording: false
@@ -104,6 +130,7 @@ Pane {
             regionPicker.open()
             return
         }
+        page.remember()
         const config = {
             target: target,
             display: displayBox.currentIndex >= 0 ? rec.displays[displayBox.currentIndex].index : 0,
@@ -187,10 +214,10 @@ Pane {
 
             Label { text: qsTr("Screen") }
             RowLayout {
-                RadioButton { id: sourceDisplay; text: qsTr("Display"); checked: true }
-                RadioButton { id: sourceRegion; text: qsTr("Region") }
-                RadioButton { id: sourceWindow; text: qsTr("Window") }
-                RadioButton { id: sourceNone; text: qsTr("None") }
+                RadioButton { id: sourceDisplay; text: qsTr("Display"); checked: saved.source === "display" }
+                RadioButton { id: sourceRegion; text: qsTr("Region"); checked: saved.source === "region" }
+                RadioButton { id: sourceWindow; text: qsTr("Window"); checked: saved.source === "window" }
+                RadioButton { id: sourceNone; text: qsTr("None"); checked: saved.source === "none" }
             }
 
             Label { text: sourceWindow.checked ? qsTr("Window") : qsTr("Display"); visible: !sourceNone.checked }
@@ -199,6 +226,7 @@ Pane {
                 visible: sourceDisplay.checked || sourceRegion.checked
                 onActivated: page.region = []
                 Layout.fillWidth: true
+                Layout.maximumWidth: 640
                 model: rec.displays
                 textRole: "label"
                 Component.onCompleted: {
@@ -210,6 +238,7 @@ Pane {
                 id: windowBox
                 visible: sourceWindow.checked
                 Layout.fillWidth: true
+                Layout.maximumWidth: 640
                 model: rec.windows
                 textRole: "label"
             }
@@ -233,11 +262,23 @@ Pane {
             }
 
             Label { text: qsTr("Frame rate"); visible: !sourceNone.checked }
-            ComboBox {
-                id: fpsBox
+            RowLayout {
                 visible: !sourceNone.checked
-                model: ["30", "60", "120"]
-                currentIndex: 1
+                spacing: 12
+                ComboBox {
+                    id: fpsBox
+                    objectName: "fpsBox"
+                    model: ["30 fps", "60 fps", "120 fps"]
+                    currentIndex: 1
+                }
+                // Windows hands over one frame per refresh, so a 60 Hz display cannot give 120 fps.
+                Label {
+                    objectName: "fpsWarning"
+                    visible: page.displayHz > 0 && parseInt(fpsBox.currentText) > Math.round(page.displayHz) + 1
+                    text: qsTr("This display refreshes at %1 Hz, so the recording gets at most %1 frames a second.")
+                          .arg(Math.round(page.displayHz))
+                    color: "#ffb35c"
+                }
             }
 
             Label { text: qsTr("Microphones"); Layout.alignment: Qt.AlignTop }
@@ -250,7 +291,8 @@ Pane {
                         required property var modelData
                         property string deviceId: modelData.id
                         text: modelData.label
-                        checked: modelData.isDefault
+                        // The ones chosen last time; the default microphone before anything was chosen.
+                        checked: saved.microphones === "" ? modelData.isDefault : saved.microphones.split(",").indexOf(modelData.id) >= 0
                     }
                 }
                 Label { visible: rec.microphones.length === 0; text: qsTr("No microphones found"); color: "#8a8a90" }
@@ -263,7 +305,10 @@ Pane {
             ComboBox {
                 id: cameraBox
                 Layout.fillWidth: true
+                Layout.maximumWidth: 640
                 model: [qsTr("None")].concat(rec.cameras.map(c => c.label))
+                // The webcam chosen last time, while it is plugged in.
+                onModelChanged: currentIndex = Math.max(0, model.indexOf(saved.camera))
             }
 
             Label { text: qsTr("When I press Record") }
@@ -278,12 +323,34 @@ Pane {
             Label { text: qsTr("Save to") }
             RowLayout {
                 Layout.fillWidth: true
+                Layout.maximumWidth: 640
                 TextField {
+                    id: folderField
                     Layout.fillWidth: true
                     text: rec.outputFolder
                     onEditingFinished: rec.outputFolder = text
                 }
-                ComboBox { id: formatBox; model: ["mkv", "mp4"]; implicitWidth: 90 }
+                Button {
+                    text: qsTr("Browse…")
+                    onClicked: folderDialog.open()
+                }
+                ComboBox {
+                    id: formatBox
+                    model: ["mkv", "mp4"]
+                    implicitWidth: 90
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("mkv keeps each microphone's name on its track; mp4 plays in more apps. Both survive a crash mid-recording.")
+                }
+                FolderDialog {
+                    id: folderDialog
+                    title: qsTr("Choose where recordings are saved")
+                    currentFolder: "file:///" + rec.outputFolder
+                    onAccepted: {
+                        // A file URL: file:///C:/... on Windows, file:///home/... elsewhere.
+                        const url = selectedFolder.toString()
+                        rec.outputFolder = decodeURIComponent(url.replace(/^file:\/\/\/(?=[A-Za-z]:)/, "").replace(/^file:\/\//, ""))
+                    }
+                }
             }
         }
 
