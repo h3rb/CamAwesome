@@ -185,6 +185,7 @@ ApplicationWindow {
 
         Settings {
             category: "export"
+            property alias allShapes: exportAllShapes.checked
             property alias shape: exportShape.currentIndex
             property alias fps: exportFps.currentIndex
             property alias motionBlur: exportBlur.checked
@@ -357,6 +358,25 @@ ApplicationWindow {
                 ToolTip.visible: hovered
                 ToolTip.text: qsTr("I marks where the part starts and O where it ends, at the playhead; Alt+X clears them")
             }
+
+            Label { text: qsTr("Every shape"); visible: !exportOptions.gif && !exportOptions.wav }
+            CheckBox {
+                id: exportAllShapes
+                objectName: "exportAllShapes"
+                visible: !exportOptions.gif && !exportOptions.wav
+                text: qsTr("Also save the other shapes, one after another")
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("One edit for every site: landscape 16:9, vertical 9:16 and square 1:1, each beside the file you pick with (16x9), (9x16) or (1x1) added to its name. The vertical and square ones are cropped, or whole with bars if you picked a whole shape.")
+            }
+        }
+
+        // The shapes queueShapes adds for "Every shape": the two that are not the one picked.
+        function otherShapes(picked) {
+            const framing = picked.framing === "fit" && picked.width !== 1920 ? "fit" : "fill"
+            const all = [{ width: 1920, height: 1080, framing: "fit", suffix: " (16x9)" },
+                         { width: 1080, height: 1920, framing: framing, suffix: " (9x16)" },
+                         { width: 1080, height: 1080, framing: framing, suffix: " (1x1)" }]
+            return all.filter(s => s.width * picked.height !== s.height * picked.width)
         }
     }
     FileDialog {
@@ -377,8 +397,9 @@ ApplicationWindow {
                 exporter.startUrl(selectedFile, even(shape.width), even(shape.height), parseInt(gifFps.currentText),
                                   exportCaptions.currentValue === "none" ? "none" : "burn", shape.framing, exportBlur.checked)
             } else {
-                exporter.startUrl(selectedFile, shape.width, shape.height, parseInt(exportFps.currentText), exportCaptions.currentValue, shape.framing,
-                                  exportBlur.checked, exportCodec.currentValue, exportQuality.currentValue)
+                if (exporter.startUrl(selectedFile, shape.width, shape.height, parseInt(exportFps.currentText), exportCaptions.currentValue, shape.framing,
+                                      exportBlur.checked, exportCodec.currentValue, exportQuality.currentValue) && exportAllShapes.checked)
+                    exporter.queueShapes(exportOptions.otherShapes(shape))
             }
         }
     }

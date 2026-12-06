@@ -37,6 +37,10 @@ The timeline is a 16:9 canvas. An export of another shape (1080 x 1920 for phone
 
 In the app, the export settings pick Landscape 16:9, Vertical 9:16 (cropped or whole) or Square 1:1 (cropped or whole), and 30, 60 or 120 fps. 120 fps keeps every frame of a 120 fps recording; with slower sources frames repeat.
 
+### Every shape at once
+
+`ExportController::queueShapes` (the export dialog's **Every shape** box, or `export.queue-shapes` while an export runs) queues the running export again in other shapes. Each copy keeps every other setting, adds its suffix to the file name and scales the bitrate with its area; they run one after another, and an error or Cancel drops the rest of the queue. The dialog queues the two shapes not picked: landscape is always `fit`, and vertical and square follow the picked framing when it was a whole (`fit`) non-landscape shape, else `fill`.
+
 ## Motion blur
 
 With `motionBlur` (Motion blur in the export settings), each frame is the average of 8 moments spread over half a frame around it, as a camera with a 180° shutter would see it: zooms, slides, keyframed motion, the cursor and callouts smear in the direction they move, and still things stay sharp. The moments are drawn one after another into a scene texture and added into a half-float buffer with a blend constant of 1/8 (`render::Accumulator`), then the sum is copied to the frame the encoder takes. Video frames are decoded as usual, so a moment inside one video frame shows that frame. It costs about 8 times the drawing per frame, which matters at 4K and 120 fps; decoding and encoding are unchanged. The preview does not blur.

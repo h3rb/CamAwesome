@@ -12,6 +12,7 @@
 #include <QPointer>
 #include <QString>
 #include <QUrl>
+#include <QVariantList>
 #include <QtQml/qqmlregistration.h>
 
 #include <atomic>
@@ -78,6 +79,11 @@ public:
     // Where an export's captions file goes: the video's path with .srt.
     static QString srtPathFor(const QString& videoPath);
     Q_INVOKABLE void cancel() { cancel_ = true; }
+    // After start(): the same edit again in other shapes, one after another once the first is done, each
+    // beside it with its own suffix ("Clip (9x16).mp4"). shapes: [{width, height, framing ("fit" or
+    // "fill"), suffix}]. The bitrate scales with the picture's area, so the quality (or a size target) holds.
+    // Cancel stops the rest too. Returns how many were queued (0 when the export is not a video).
+    Q_INVOKABLE int queueShapes(const QVariantList& shapes);
 
     // The timeline as the exporter sees it: video clips on video tracks, sound from every clip whose file has it.
     static std::vector<render::ExportClip> clipsOf(const core::Project& project);
@@ -111,6 +117,9 @@ private:
     double fromSeconds_ = 0;
     double loudness_ = 0;
     double toSeconds_ = -1;
+    render::ExportOptions lastOptions_; // the running (or last) export, for queueShapes
+    bool lastCaptionsFile_ = false;
+    std::vector<render::ExportOptions> queued_; // queueShapes: still to export, in order
 };
 
 } // namespace camawesome::app

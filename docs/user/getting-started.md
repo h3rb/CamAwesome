@@ -86,6 +86,7 @@ Press **Export…** and choose:
 - **Frame rate**: 30, 60 or 120 fps.
 - **Motion blur**: blur what moves, as a camera would. Slower to export.
 - **Captions**: in the picture, as a separate `.srt` file, both, or neither.
+- **Every shape**: to post one edit everywhere. After the shape you picked, CamAwesome saves the other two beside it, named with (16x9), (9x16) or (1x1). Cancel stops the rest.
 
 Then pick a file name. The export runs on the graphics card and the sound is mixed in.
 

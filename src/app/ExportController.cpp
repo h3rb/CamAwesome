@@ -201,6 +201,30 @@ void ExportController::setProject(ProjectController* project)
                 cancel_ = true;
                 return core::CommandResult{};
             });
+    bus.add({"export.queue-shapes", "While a video export runs, queue the same export again in other shapes, one after another: "
+                                    "each is saved beside it with `suffix` added to the name; the bitrate scales with the area",
+             core::Json::parse(R"({"type":"object","properties":{
+                 "shapes":{"type":"array","minItems":1,"items":{"type":"object","properties":{
+                     "width":{"type":"integer","minimum":16,"maximum":7680},
+                     "height":{"type":"integer","minimum":16,"maximum":4320},
+                     "framing":{"enum":["fit","fill"],"default":"fill"},
+                     "suffix":{"type":"string","minLength":1}},
+                     "required":["width","height","suffix"],"additionalProperties":false}}},
+                 "required":["shapes"],"additionalProperties":false})"),
+             false},
+            [this](const core::Json& a) {
+                QVariantList shapes;
+                for (const auto& s : a["shapes"])
+                    shapes.append(QVariantMap{{QStringLiteral("width"), s["width"].get<int>()},
+                                              {QStringLiteral("height"), s["height"].get<int>()},
+                                              {QStringLiteral("framing"), QString::fromStdString(s.value("framing", std::string("fill")))},
+                                              {QStringLiteral("suffix"), QString::fromStdString(s["suffix"].get<std::string>())}});
+                const int added = queueShapes(shapes);
+                if (added == 0) throw std::runtime_error("no video export is running");
+                core::CommandResult r;
+                r.value = {{"queued", added}};
+                return r;
+            });
 
     // Plugins: the built-in ones and the user's own. Not undoable: they change files, not the project.
     bus.add({"plugins.list", "List the plugins overlay.add can use: [{name, title, description, builtin}]",
@@ -366,6 +390,9 @@ bool ExportController::begin(const render::ExportOptions& options, bool captions
     emit stateChanged();
 
     // The worker gets a copy of the timeline, so editing during an export changes nothing in the file.
+    lastOptions_ = withPlugins;
+    lastCaptionsFile_ = captionsFile;
+    if (!queued_.empty()) status_ += tr(" (%1 more queued)").arg(queued_.size());
     worker_ = std::thread([this, clips = std::move(clips), options = std::move(withPlugins)] {
         render::ExportResult result;
         QString error;
@@ -420,6 +447,45 @@ void ExportController::done(const render::ExportResult& result, const QString& e
     emit stateChanged();
     if (result.elapsedS > 10 || !error.isEmpty()) taskbar::flashIfInBack(); // a long one, or a failure, while in the back
     emit finished(path, error);
+    // The next shape of queueShapes, unless this one failed or was cancelled.
+    if (!error.isEmpty() || result.cancelled) queued_.clear();
+    if (!queued_.empty()) {
+        const render::ExportOptions next = queued_.front();
+        queued_.erase(queued_.begin());
+        QString why;
+        if (!begin(next, lastCaptionsFile_, &why)) {
+            queued_.clear();
+            status_ = why;
+            emit stateChanged();
+        }
+    }
+}
+
+int ExportController::queueShapes(const QVariantList& shapes)
+{
+    const QString main = QString::fromStdString(lastOptions_.path);
+    if (!running_ || isStill(main) || isGif(main) || main.endsWith(QStringLiteral(".wav"), Qt::CaseInsensitive)) return 0;
+    const QFileInfo file(main);
+    const double area = static_cast<double>(lastOptions_.width) * lastOptions_.height;
+    int added = 0;
+    for (const QVariant& v : shapes) {
+        const QVariantMap s = v.toMap();
+        render::ExportOptions o = lastOptions_;
+        o.width = s.value(QStringLiteral("width"), 1920).toInt();
+        o.height = s.value(QStringLiteral("height"), 1080).toInt();
+        if (o.width < 16 || o.height < 16) continue;
+        o.fill = s.value(QStringLiteral("framing")).toString() == QStringLiteral("fill");
+        if (o.bitrate > 0 && area > 0) o.bitrate = static_cast<std::int64_t>(static_cast<double>(o.bitrate) * o.width * o.height / area);
+        o.path = file.dir().filePath(file.completeBaseName() + s.value(QStringLiteral("suffix")).toString() + QStringLiteral(".") + file.suffix())
+                     .toStdString();
+        queued_.push_back(std::move(o));
+        ++added;
+    }
+    if (added > 0) {
+        status_ += tr(" (%1 more queued)").arg(queued_.size());
+        emit stateChanged();
+    }
+    return added;
 }
 
 } // namespace camawesome::app
