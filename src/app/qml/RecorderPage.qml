@@ -205,7 +205,22 @@ Pane {
             }
         }
 
+        // The settings scroll when the window is short (many audio devices make a long list); the Record
+        // row below them always stays in view. (The form inside keeps its old indentation.)
+        ScrollView {
+            id: formScroll
+            objectName: "recorderForm"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.preferredHeight: form.implicitHeight
+            Layout.maximumHeight: form.implicitHeight
+            Layout.minimumHeight: Math.min(form.implicitHeight, 160)
+            contentWidth: availableWidth
+            contentHeight: form.implicitHeight
+            clip: true
         GridLayout {
+            id: form
+            width: formScroll.availableWidth
             columns: 2
             columnSpacing: 16
             rowSpacing: 8
@@ -364,6 +379,7 @@ Pane {
                 }
             }
         }
+        }
 
         RowLayout {
             spacing: 16
@@ -426,7 +442,7 @@ Pane {
             text: rec.message
             color: "#c8c8cc"
         }
-        Item { Layout.fillHeight: true }
+        Item { Layout.fillHeight: true; Layout.preferredHeight: 0 } // takes what the form does not need
     }
 
     RegionPicker {
