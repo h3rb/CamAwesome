@@ -17,6 +17,7 @@
 #include "camawesome/render/Blur.hpp"
 #include "camawesome/render/ShapeRenderer.hpp"
 
+#include "camawesome/core/CursorFollow.hpp"
 #include "camawesome/plugins/CursorShapes.hpp"
 #include "camawesome/plugins/CaptionShapes.hpp"
 #include "camawesome/plugins/LookShapes.hpp"
@@ -323,12 +324,14 @@ ExportResult exportTimeline(const std::vector<ExportClip>& clips, const ExportOp
     // Recorded cursors, one parsed log per file. A log that cannot be read leaves its clip without one.
     std::map<std::string, std::shared_ptr<const core::CursorPath>> cursorPaths;
     std::map<std::size_t, std::shared_ptr<const core::CursorPath>> clipCursors;
+    std::map<std::size_t, std::shared_ptr<const core::CursorPath>> followCursors; // drawn or not
+    const bool follow = options.fill && options.followCursor;
     std::vector<std::int64_t> clickNs; // click sounds, on the timeline
     const bool sound = options.audio && !gif && !still;
     for (std::size_t i : videoClips) {
         const auto& c = clips[i];
         const bool ticks = sound && c.cursor.clickSound && c.audio;
-        if (c.cursorLog.empty() || (!c.cursor.show && !ticks)) continue;
+        if (c.cursorLog.empty() || (!c.cursor.show && !ticks && !follow)) continue;
         auto [it, fresh] = cursorPaths.try_emplace(c.cursorLog);
         if (fresh) {
             std::ifstream f(std::filesystem::path(std::u8string(c.cursorLog.begin(), c.cursorLog.end())), std::ios::binary);
@@ -341,6 +344,7 @@ ExportResult exportTimeline(const std::vector<ExportClip>& clips, const ExportOp
         }
         if (it->second == nullptr || it->second->empty()) continue;
         if (c.cursor.show) clipCursors[i] = it->second;
+        if (follow) followCursors[i] = it->second;
         if (ticks) {
             for (const core::Micros t : core::clickTimes(*it->second, c.startNs / 1000, c.inNs / 1000, c.durationNs / 1000, c.speed)) {
                 if (t * 1000 >= options.fromNs && t * 1000 < endNs) clickNs.push_back(t * 1000);
@@ -432,13 +436,60 @@ ExportResult exportTimeline(const std::vector<ExportClip>& clips, const ExportOp
     result.backend = rhi->backendName();
     std::int64_t written = 0;
     // Where the 16:9 canvas sits in the frame (all of it for a 16:9 export), and where captions go.
-    const QRectF outerStage = stageRect(QSizeF(width, height), options.fill ? Framing::Fill : Framing::Fit, options.focusX, options.focusY);
     // The look sets the picture in from the stage's edges, on a background drawn behind it.
-    const double unit = outerStage.width() / core::kCanvasWidth;
     const auto inner = options.look.inner();
-    const QRectF stage = options.look.active()
-                             ? QRectF(outerStage.x() + inner[0] * unit, outerStage.y() + inner[1] * unit, inner[2] * unit, inner[3] * unit)
-                             : outerStage;
+    QRectF outerStage;
+    double unit = 1;
+    QRectF stage;
+    const auto placeStage = [&](double focusX, double focusY) {
+        outerStage = stageRect(QSizeF(width, height), options.fill ? Framing::Fill : Framing::Fit, focusX, focusY);
+        unit = outerStage.width() / core::kCanvasWidth;
+        stage = options.look.active()
+                    ? QRectF(outerStage.x() + inner[0] * unit, outerStage.y() + inner[1] * unit, inner[2] * unit, inner[3] * unit)
+                    : outerStage;
+    };
+    placeStage(options.focusX, options.focusY);
+    // A crop that follows the cursor starts where focusX/focusY put it, until a cursor shows.
+    core::CursorFollow follower;
+    follower.visibleX = std::min(1.0, width / outerStage.width());
+    follower.visibleY = std::min(1.0, height / outerStage.height());
+    follower.x = options.focusX;
+    follower.y = options.focusY;
+    // Where the cursor of the top recording on screen at `t` is, as a fraction of what the frame shows of the
+    // canvas (after any zoom); false when none is on screen.
+    const auto cursorFocus = [&](std::int64_t t, double& fx, double& fy) {
+        bool found = false;
+        int topTrack = -1;
+        for (const auto& [i, path] : followCursors) {
+            const auto& c = clips[i];
+            if (t < c.startNs || t >= c.startNs + c.durationNs || c.track < topTrack) continue;
+            const core::Micros rt = c.sourceNs(t) / 1000;
+            const core::CursorState cursor = core::cursorAt(*path, rt, std::max(c.cursor.smooth, 0.3));
+            if (!cursor.visible) continue;
+            Layer placed = placeTrack(static_cast<std::size_t>(std::max(c.track, 0)), QSizeF(core::kCanvasWidth, core::kCanvasHeight));
+            if (!c.keyframes.empty()) applyMotion(placed, core::motionAt(c.keyframes, rt), 1.0);
+            // The recording sits in its layer at its own shape, centred (as plugins::appendCursorShapes maps it).
+            QRectF r = placed.rect;
+            if (path->aspect > 0 && r.width() > 0 && r.height() > 0) {
+                const double own = r.width() / r.height();
+                if (path->aspect > own) {
+                    const double h = r.width() / path->aspect;
+                    r = QRectF(r.x(), r.y() + (r.height() - h) / 2, r.width(), h);
+                } else if (path->aspect < own) {
+                    const double w = r.height() * path->aspect;
+                    r = QRectF(r.x() + (r.width() - w) / 2, r.y(), w, r.height());
+                }
+            }
+            const double cx = r.x() + cursor.x / core::kCanvasWidth * r.width();
+            const double cy = r.y() + cursor.y / core::kCanvasHeight * r.height();
+            const core::ZoomView view = core::zoomViewAt(options.zooms, t);
+            fx = (cx - view.x) / view.w;
+            fy = (cy - view.y) / view.h;
+            topTrack = c.track;
+            found = true;
+        }
+        return found;
+    };
     std::vector<plugins::Shape> backgroundShapes;
     plugins::appendBackgroundShapes(backgroundShapes, options.look);
     auto backgroundRenderer = std::make_unique<ShapeRenderer>(rhi.get());
@@ -467,6 +518,15 @@ ExportResult exportTimeline(const std::vector<ExportClip>& clips, const ExportOp
         const std::int64_t frameNs = k * 1'000'000'000 / options.fps;
         const std::int64_t shutterNs = moments > 1 ? (2 * moment - (moments - 1)) * frameLengthNs / (4 * (moments - 1)) : 0;
         const std::int64_t t = std::max(options.fromNs, options.fromNs + frameNs + shutterNs);
+        if (follow) {
+            double fx = 0, fy = 0;
+            if (cursorFocus(t, fx, fy)) follower.update(fx, fy, t);
+            placeStage(follower.x, follower.y);
+            if (stage != QRectF(0, 0, width, height)) {
+                compositor->setClip(stage.intersected(QRectF(0, 0, width, height)).toAlignedRect());
+                shapeRenderer->setClip(stage.intersected(QRectF(0, 0, width, height)).toAlignedRect());
+            }
+        }
 
         // Picture.
         layers.clear();

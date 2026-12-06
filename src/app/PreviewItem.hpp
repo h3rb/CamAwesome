@@ -64,6 +64,13 @@ class PreviewItem : public QQuickRhiItem {
     Q_PROPERTY(bool muted READ muted WRITE setMuted NOTIFY mutedChanged)
     // Where the sound goes while playing (the device's name), or why there is none.
     Q_PROPERTY(QString audioStatus READ audioStatus NOTIFY audioStatusChanged)
+    // The editor's view of the canvas: 1 fits the frame in the item; below 1 zooms out to show the pasteboard
+    // around it (objects placed off the frame), above 1 zooms in. viewCenterX/Y: the canvas point (canvas
+    // pixels) at the middle of the item. canvasRect: where the frame is, in item coordinates.
+    Q_PROPERTY(double viewScale READ viewScale WRITE setViewScale NOTIFY viewChanged)
+    Q_PROPERTY(double viewCenterX READ viewCenterX WRITE setViewCenterX NOTIFY viewChanged)
+    Q_PROPERTY(double viewCenterY READ viewCenterY WRITE setViewCenterY NOTIFY viewChanged)
+    Q_PROPERTY(QRectF canvasRect READ canvasRect NOTIFY viewChanged)
     // Registers preview.play, preview.pause, preview.seek and preview.status on the project's command bus.
     Q_PROPERTY(camawesome::app::ProjectController* project READ project WRITE setProject NOTIFY projectChanged)
 
@@ -106,6 +113,24 @@ public:
     Q_INVOKABLE void pause();
     Q_INVOKABLE void seek(double seconds);
     Q_INVOKABLE void stepFrames(int count);
+
+    static constexpr double kMinViewScale = 0.1; // ten times out
+    static constexpr double kMaxViewScale = 8;
+    double viewScale() const { return viewScale_; }
+    void setViewScale(double scale);
+    double viewCenterX() const { return viewCenter_.x(); }
+    void setViewCenterX(double x);
+    double viewCenterY() const { return viewCenter_.y(); }
+    void setViewCenterY(double y);
+    QRectF canvasRect() const { return viewRect(QSizeF(width(), height()), viewScale_, viewCenter_); }
+    // Zoom the view by `factor`, keeping the canvas point under (x, y) (item coordinates) where it is.
+    Q_INVOKABLE void zoomAt(double factor, double x, double y);
+    // Move the view by (dx, dy) item pixels, as a drag of the pasteboard does.
+    Q_INVOKABLE void panBy(double dx, double dy);
+    // Back to the whole frame, as large as fits.
+    Q_INVOKABLE void fitView();
+    // The frame's place in an item of `size` for this view (any unit: the renderer passes pixels).
+    static QRectF viewRect(QSizeF size, double scale, QPointF center);
 
     // For the bench (GUI thread).
     std::int64_t playheadNs() const;
@@ -162,9 +187,11 @@ signals:
     void zoomsChanged();
     void cursorsChanged();
     void captionsChanged();
+    void viewChanged();
 
 protected:
     QQuickRhiItemRenderer* createRenderer() override;
+    void geometryChange(const QRectF& newGeometry, const QRectF& oldGeometry) override;
 
 private:
     friend class PreviewRenderer;
@@ -253,6 +280,8 @@ private:
     Clock::time_point audioStarted_{};
     QString audioStatus_;
     ProjectController* project_ = nullptr;
+    double viewScale_ = 1;
+    QPointF viewCenter_{core::kCanvasWidth / 2, core::kCanvasHeight / 2};
 };
 
 } // namespace camawesome::app

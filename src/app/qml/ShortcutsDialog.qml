@@ -49,6 +49,10 @@ Dialog {
             [qsTr("= or Ctrl+="), qsTr("Zoom the timeline in")],
             [qsTr("- or Ctrl+-"), qsTr("Zoom the timeline out")],
             [qsTr("0 or Ctrl+0"), qsTr("Fit the whole timeline")],
+            [qsTr("Mouse wheel over the picture"), qsTr("Zoom the canvas view in or out")],
+            [qsTr("Ctrl+Shift+= / Ctrl+Shift+-"), qsTr("Zoom the canvas view in / out")],
+            [qsTr("Ctrl+Shift+1"), qsTr("Fit the frame in the view")],
+            [qsTr("Middle-drag, or drag off the frame"), qsTr("Move the canvas view")],
             [qsTr("Shift+Delete or Ctrl+Delete"), qsTr("Delete the selected clip and close the gap (ripple delete)")],
             [qsTr("Ctrl+Shift+X"), qsTr("Cut the part marked with I and O out of every track and close the gap")]
         ] },

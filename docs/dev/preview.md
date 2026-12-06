@@ -16,6 +16,10 @@ file ─▶ VideoDecoder (FFmpeg) ─▶ FrameSource (one thread per track) ─�
 - **`render::Compositor`** (`src/render`): one QRhi pipeline. Each layer uploads its frame's planes once (R8 for Y, RG8 or R8 for chroma), converts BT.709 or BT.601, limited or full range, in `shaders/layer.frag`, and blends premultiplied. Shaders are GLSL compiled by Qt Shader Tools to Direct3D, Vulkan, Metal and OpenGL variants. The same code will serve the headless render worker.
 - **`PreviewItem`** (`src/app`, a `QQuickRhiItem`): shows the project's clips (`clips`: id, path, track, start, in, duration) on up to four video tracks, with one `FrameSource` per clip (at most eight). A clip shows `[in, in + duration)` of its file at `[start, start + duration)`; outside that window it draws nothing and its source waits on its first frame, so playback reaches it without a seek. An edit that keeps a clip's id and path keeps its decoder. Track 1 fills a 16:9 canvas, and tracks 2 to 4 are picture-in-picture layers, one of them rotated, at 85% opacity. During playback the playhead advances in whole display refreshes from the first refresh after Play and starts mid-frame, so a 60 fps clip on a 60 Hz display shows each frame exactly once.
 
+## The canvas view
+
+`PreviewItem` shows the 1920x1080 canvas where its view puts it: `viewScale` (1: the frame as large as fits, 0.1 to 8) about `viewCenterX`/`viewCenterY` (the canvas point at the item's middle), and `canvasRect` says where the frame landed in item coordinates. The editor's overlays (guides, the callout, motion and zoom editors) follow `canvasRect`. When the frame no longer covers the item the drawing is not clipped to it, so layers and plugin shapes placed off the frame show on the pasteboard, which QML dims; a timeline zoom still clips to the frame. `zoomAt(factor, x, y)` keeps the canvas point under the pointer in place, `panBy` and `fitView` move and reset it, and agents use `preview.view {scale, x, y, fit}`.
+
 ## Running it
 
 ```powershell
