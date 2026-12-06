@@ -18,6 +18,7 @@
 #include <QStandardPaths>
 
 #include <algorithm>
+#include <chrono>
 
 #include <stdexcept>
 
@@ -183,6 +184,23 @@ void ExportController::setProject(ProjectController* project)
                 if (!srt_.empty()) r.value["captionsFile"] = srtPathFor(QString::fromStdString(o.path)).toStdString();
                 return r;
             });
+    bus.add({"export.marker-frames",
+             "Save the frame at every timeline marker as a PNG in a folder (\"01 <label>.png\", ...), in the background "
+             "like an export (see export.status)",
+             core::Json::parse(R"({"type":"object","properties":{
+                 "folder":{"type":"string","minLength":1},
+                 "width":{"type":"integer","minimum":16,"maximum":7680,"default":1920},
+                 "height":{"type":"integer","minimum":16,"maximum":4320,"default":1080}},
+                 "required":["folder"],"additionalProperties":false})"),
+             false},
+            [this](const core::Json& a) {
+                const QString folder = QFileInfo(QString::fromStdString(a["folder"].get<std::string>())).absoluteFilePath();
+                if (!saveMarkerFrames(folder, a.value("width", 1920), a.value("height", 1080)))
+                    throw std::runtime_error(status_.toStdString());
+                core::CommandResult r;
+                r.value = {{"exporting", true}, {"folder", folder.toStdString()}, {"frames", totalFrames_}};
+                return r;
+            });
     bus.add({"export.status", "Export progress", core::Json::parse(R"({"type":"object","additionalProperties":false})"), false},
             [this](const core::Json&) {
                 core::CommandResult r;
@@ -307,6 +325,91 @@ bool ExportController::saveFrame(const QString& path, double seconds, int width,
     return true;
 }
 
+QString ExportController::markerFrameName(int index, int count, const QString& label)
+{
+    static const QRegularExpression bad(QStringLiteral("[\\\\/:*?\"<>|\\x00-\\x1f]"));
+    QString name = label.trimmed();
+    name.replace(bad, QStringLiteral(" "));
+    name = name.simplified();
+    while (name.endsWith(QLatin1Char('.'))) name.chop(1); // Windows drops trailing dots
+    name = name.left(80).trimmed();
+    if (name.isEmpty()) name = tr("Marker %1").arg(index + 1);
+    const int digits = std::max(2, static_cast<int>(QString::number(count).size()));
+    return QStringLiteral("%1 %2.png").arg(index + 1, digits, 10, QLatin1Char('0')).arg(name);
+}
+
+bool ExportController::saveMarkerFrames(const QString& folder, int width, int height)
+{
+    const auto fail = [this](const QString& why) {
+        status_ = why;
+        emit stateChanged();
+        return false;
+    };
+    if (running_) return fail(tr("An export is already running"));
+    if (project_ == nullptr) return fail(tr("No project"));
+    const auto markers = project_->project().markers;
+    if (markers.empty()) return fail(tr("No markers: add one with Ctrl+M or the Marker button first"));
+    std::vector<render::ExportClip> clips = clipsOf(project_->project());
+    if (clips.empty()) return fail(tr("Nothing to export: the timeline is empty"));
+    if (!QDir().mkpath(folder)) return fail(tr("Cannot create %1").arg(QDir::toNativeSeparators(folder)));
+    join();
+
+    render::ExportOptions base;
+    base.width = width;
+    base.height = height;
+    base.audio = false;
+    base.pluginsDir = pluginsDir().toStdString();
+    base.userPluginsDir = userPluginsDir().toStdString();
+    base.zooms = core::zoomRegions(project_->project());
+    base.look = core::lookOf(project_->project().look);
+    base.markers = markers;
+    std::vector<render::ExportOptions> jobs;
+    for (std::size_t i = 0; i < markers.size(); ++i) {
+        render::ExportOptions o = base;
+        o.path = QDir(folder).filePath(markerFrameName(static_cast<int>(i), static_cast<int>(markers.size()),
+                                                       QString::fromStdString(markers[i].label)))
+                     .toStdString();
+        o.fromNs = markers[i].at * 1000; // micros to nanoseconds
+        jobs.push_back(std::move(o));
+    }
+    srt_.clear();
+    cancel_ = false;
+    running_ = true;
+    frames_ = 0;
+    totalFrames_ = static_cast<std::int64_t>(jobs.size());
+    status_ = tr("Saving %1 marker frames to %2").arg(jobs.size()).arg(QDir::toNativeSeparators(folder));
+    emit stateChanged();
+
+    worker_ = std::thread([this, clips = std::move(clips), jobs = std::move(jobs), folder] {
+        render::ExportResult result;
+        QString error;
+        std::int64_t saved = 0;
+        const auto started = std::chrono::steady_clock::now();
+        for (const auto& o : jobs) {
+            if (cancel_) {
+                result.cancelled = true;
+                break;
+            }
+            try {
+                render::exportTimeline(clips, o, {}, &cancel_);
+            } catch (const std::exception& e) {
+                error = QString::fromUtf8(e.what());
+                break;
+            }
+            ++saved;
+            QMetaObject::invokeMethod(this, [this, saved] {
+                frames_ = saved;
+                emit stateChanged();
+            }, Qt::QueuedConnection);
+        }
+        result.path = folder.toStdString();
+        result.frames = saved;
+        result.elapsedS = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+        QMetaObject::invokeMethod(this, [this, result, error] { done(result, error); }, Qt::QueuedConnection);
+    });
+    return true;
+}
+
 bool ExportController::isStill(const QString& path)
 {
     const QString suffix = QFileInfo(path).suffix().toLower();
@@ -407,7 +510,11 @@ void ExportController::done(const render::ExportResult& result, const QString& e
     if (error.isEmpty()) {
         frames_ = result.frames;
         lastFile_ = path;
-        if (isStill(path) && !result.cancelled)
+        if (QFileInfo(path).isDir())
+            status_ = (result.cancelled ? tr("Stopped after %1 marker frames, in %2") : tr("Saved %1 marker frames to %2"))
+                          .arg(result.frames)
+                          .arg(path);
+        else if (isStill(path) && !result.cancelled)
             status_ = tr("Saved the frame: %1").arg(path);
         else
             status_ = (result.cancelled ? tr("Export cancelled after %1 s: %2") : tr("Exported %1 s in %3 s: %2"))

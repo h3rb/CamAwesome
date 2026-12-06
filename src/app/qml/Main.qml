@@ -391,6 +391,12 @@ ApplicationWindow {
         nameFilters: [qsTr("PNG picture (*.png)"), qsTr("JPEG picture (*.jpg)")]
         onAccepted: exporter.saveFrameUrl(selectedFile, preview.position)
     }
+    // Marker frames…: the picture at every marker, as PNGs in a folder.
+    FolderDialog {
+        id: markerFramesDialog
+        title: qsTr("Choose a folder for the marker frames")
+        onAccepted: exporter.saveMarkerFramesUrl(selectedFolder)
+    }
     // The selected clip when it is an annotation: a callout, step number, highlight or arrow
     // ({id, plugin, params, start, in, duration}), else null.
     readonly property var selectedAnnotation: {
@@ -1218,6 +1224,15 @@ ApplicationWindow {
                         onClicked: frameDialog.open()
                         ToolTip.visible: hovered
                         ToolTip.text: qsTr("Save the picture at the playhead as a PNG or JPEG, 1920 x 1080, as the export draws it")
+                    }
+                    ToolButton {
+                        objectName: "saveMarkerFrames"
+                        text: qsTr("Marker frames…")
+                        visible: !exporter.exporting && project.markers.length > 0
+                        enabled: project.duration > 0
+                        onClicked: markerFramesDialog.open()
+                        ToolTip.visible: hovered
+                        ToolTip.text: qsTr("Save the picture at every marker as a PNG, 1920 x 1080, named by the marker: pictures for a how-to, a store page or release notes")
                     }
                     ProgressBar {
                         visible: exporter.exporting

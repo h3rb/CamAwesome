@@ -72,6 +72,17 @@ public:
     {
         return saveFrame(url.toLocalFile(), seconds, width, height);
     }
+    // Saves the frame at every timeline marker as a PNG in `folder` ("01 <label>.png", ...), as an export
+    // draws it: pictures for a how-to, a store page or release notes. In the background like an export;
+    // finished() gives the folder. False (and status says why) when there are no markers or one is running.
+    Q_INVOKABLE bool saveMarkerFrames(const QString& folder, int width = 1920, int height = 1080);
+    Q_INVOKABLE bool saveMarkerFramesUrl(const QUrl& folder, int width = 1920, int height = 1080)
+    {
+        return saveMarkerFrames(folder.toLocalFile(), width, height);
+    }
+    // The file name for the frame at marker `index` (0-based) labelled `label`: "01 Label.png", with the
+    // characters Windows refuses in names replaced by spaces; "01 Marker 1.png" for an empty label.
+    static QString markerFrameName(int index, int count, const QString& label);
     // Is this path a picture (.png, .jpg) or a GIF rather than a video?
     static bool isStill(const QString& path);
     static bool isGif(const QString& path);

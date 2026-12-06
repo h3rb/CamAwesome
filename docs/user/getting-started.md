@@ -89,6 +89,11 @@ Press **Export…** and choose:
 
 Then pick a file name. The export runs on the graphics card and the sound is mixed in.
 
+### Pictures
+
+- **Save frame…** saves the picture at the playhead as a PNG or JPEG, 1920 × 1080, as the export draws it.
+- **Marker frames…** shows when the timeline has markers (Ctrl+M adds one at the playhead). It saves the picture at every marker as a PNG in a folder you pick, named in order after the marker: `01 Title screen.png`, `02 Settings menu.png` and so on. Use it for the steps of a how-to, store page screenshots or release notes.
+
 ## Save, recover and reopen
 
 - **Save** (Ctrl+S) writes a `.camawesome` project. It stores where your media is both relative to the project and as a full path, so a project folder can be moved. If media has moved, a banner offers **Locate** for each missing file.
