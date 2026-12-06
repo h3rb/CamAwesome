@@ -248,7 +248,8 @@ void ProjectController::addProjectCommands()
                  newProject();
                  return core::CommandResult{};
              });
-    bus_.add({"clip.key-callouts", "Show the keyboard shortcuts pressed during the recording under a clip (its .input.jsonl) as "
+    bus_.add({"clip.key-callouts", "Show the keyboard shortcuts and game controller buttons pressed during the recording under a "
+                                   "clip (its .input.jsonl) as "
                                    "key-cap callouts on an overlay track, each up to `duration` seconds or until the next one, "
                                    "as one undo step",
               schema(R"({"type":"object","properties":{"clip":{"type":"string"},
@@ -272,7 +273,7 @@ void ProjectController::addProjectCommands()
                  for (core::KeyPress& k : core::parseKeyPresses(f.readAll().toStdString())) // throws for a bad log
                      if (k.t >= c.in && k.t < c.sourceEnd()) keys.push_back(std::move(k));
                  const auto onTimeline = [&c](core::Micros t) { return c.start + static_cast<core::Micros>(std::llround(static_cast<double>(t - c.in) / c.speed)); };
-                 if (keys.empty()) throw std::runtime_error("no keyboard shortcuts were pressed in this part of the recording");
+                 if (keys.empty()) throw std::runtime_error("no keyboard shortcuts or controller buttons were pressed in this part of the recording");
                  const auto longest = static_cast<core::Micros>(std::llround(a.value("duration", 1.5) * 1e6));
                  core::Json ids = core::Json::array();
                  bus_.beginGroup("Key callouts");
@@ -870,6 +871,18 @@ QVariantMap ProjectController::look() const
     return QJsonDocument::fromJson(QByteArray::fromStdString(project_.look.dump())).object().toVariantMap();
 }
 
+QVariantMap ProjectController::canvas() const
+{
+    const core::Canvas& c = project_.canvas;
+    const core::Canvas::Rect f = c.frame();
+    return {{QStringLiteral("width"), c.width},
+            {QStringLiteral("height"), c.height},
+            {QStringLiteral("focusX"), c.focusX},
+            {QStringLiteral("focusY"), c.focusY},
+            {QStringLiteral("frame"), QVariantMap{{QStringLiteral("x"), f.x}, {QStringLiteral("y"), f.y},
+                                                  {QStringLiteral("width"), f.w}, {QStringLiteral("height"), f.h}}}};
+}
+
 QString ProjectController::chaptersText() const
 {
     const auto stamp = [](core::Micros us) {
@@ -1208,7 +1221,10 @@ bool ProjectController::addFiles(const QStringList& paths)
                                                                                              {QStringLiteral("start"), 0}}))
                                               : QVariant();
         if (!clip.isValid()) failures << QStringLiteral("%1: %2").arg(QFileInfo(path).fileName(), error_);
-        else if (probe.video) addWebcams(path, track.toMap().value(QStringLiteral("id")).toString(), 0, probe.seconds);
+        else {
+            addRecordingMarkers(path, 0, probe.seconds);
+            if (probe.video) addWebcams(path, track.toMap().value(QStringLiteral("id")).toString(), 0, probe.seconds);
+        }
     }
     bus_.endGroup();
     setError(failures.join(QLatin1Char('\n')));
@@ -1250,11 +1266,32 @@ QString ProjectController::appendFile(const QString& given)
                          .toMap()
                          .value(QStringLiteral("id"))
                          .toString();
+            if (!clipId.isEmpty()) addRecordingMarkers(path, end, probe.seconds);
             if (!clipId.isEmpty() && probe.video) addWebcams(path, track, end, probe.seconds);
         }
     }
     bus_.endGroup();
     return clipId;
+}
+
+QString ProjectController::markersPathFor(const QString& mediaPath)
+{
+    return mediaPath + QStringLiteral(".markers.json");
+}
+
+void ProjectController::addRecordingMarkers(const QString& path, double start, double seconds)
+{
+    QFile f(markersPathFor(path));
+    if (!f.open(QIODevice::ReadOnly)) return;
+    const core::Json doc = core::Json::parse(f.readAll().toStdString(), nullptr, false);
+    if (!doc.is_object() || !doc.contains("markers") || !doc["markers"].is_array()) return;
+    for (const core::Json& m : doc["markers"]) {
+        if (!m.is_object() || !m.contains("at") || !m["at"].is_number()) continue;
+        const double at = m["at"].get<double>();
+        if (at < 0 || at > seconds) continue;
+        run(QStringLiteral("marker.add"), {{QStringLiteral("at"), start + at},
+                                           {QStringLiteral("label"), QString::fromStdString(m.value("label", std::string()))}});
+    }
 }
 
 void ProjectController::addWebcams(const QString& path, const QString& screenTrack, double start, double seconds)

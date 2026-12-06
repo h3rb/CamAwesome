@@ -46,6 +46,9 @@ class ProjectController : public QObject {
     Q_PROPERTY(QVariantList captions READ captions NOTIFY changed)
     // The project's look (project.set-look): {padding, radius, shadow, background}, empty when unset.
     Q_PROPERTY(QVariantMap look READ look NOTIFY changed)
+    // The project's frame (project.set-canvas): {width, height, focusX, focusY, frame: {x, y, width, height}},
+    // frame being its part of the 1920x1080 canvas.
+    Q_PROPERTY(QVariantMap canvas READ canvas NOTIFY changed)
     // Timeline markers in time order: [{id, at, label}] (seconds).
     Q_PROPERTY(QVariantList markers READ markers NOTIFY changed)
     // Media whose file is not where the project says: [{id, path, name}]. Relink them with relink().
@@ -98,6 +101,7 @@ public:
     QVariantList cursors() const;
     QVariantList captions() const;
     QVariantMap look() const;
+    QVariantMap canvas() const;
     QVariantList markers() const;
     double duration() const;
     bool canUndo() const { return bus_.canUndo(); }
@@ -130,8 +134,11 @@ public:
     Q_INVOKABLE bool addUrls(const QList<QUrl>& urls);
     // Puts a file at the end of the first video track (a new "Screen" track if there is none): where
     // a finished recording goes. One undo step. Returns the new clip's id, or "" (and sets error).
+    // Both add the markers dropped while recording (<file>.markers.json, markersPathFor) to the timeline.
     Q_INVOKABLE QString appendFile(const QString& path);
     Q_INVOKABLE bool hasMedia(const QString& path) const;
+    // Where the recorder keeps the markers dropped during a recording: {"markers":[{"at":seconds,"label":...}]}.
+    static QString markersPathFor(const QString& mediaPath);
     QVariantList missingMedia() const;
     QVariantList mediaFiles() const;
     // Puts a whole media file on the timeline at `at` seconds: on the first video track (audio, for a
@@ -175,6 +182,8 @@ signals:
     void speechChanged();
 
 private:
+    // marker.add for each marker of the recording at `path` that falls within its `seconds`, shifted to `start`.
+    void addRecordingMarkers(const QString& path, double start, double seconds);
     // A recording's webcam is a second video track in the same file. Copies it once (no re-encoding) into
     // "<name> webcam.mkv" beside the recording and puts it on a video track just above `screenTrack`, as a
     // picture in the bottom right corner, in step with the screen clip at `start` that is `seconds` long.
