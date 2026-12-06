@@ -81,3 +81,43 @@ TEST_CASE("an input log's keyboard shortcuts read as labels, and typing never do
     // The cursor and clicks still read past the key lines.
     CHECK(parseClicks(log).size() == 1);
 }
+
+TEST_CASE("game controller presses read as button names, joined into combos", "[core][keys]")
+{
+    using namespace camawesome::core;
+    const std::string onePad = R"({"format":"camawesome-input/0","originX":0,"originY":0,"width":1920,"height":1080}
+{"t":1000000,"e":"pad","x":5,"y":5,"k":4096,"p":1}
+{"t":1100000,"e":"pad","x":5,"y":5,"k":8192,"p":1}
+{"t":1300000,"e":"pad","x":5,"y":5,"k":65536,"p":1}
+{"t":3000000,"e":"key","x":5,"y":5,"k":27,"m":0}
+{"t":4000000,"e":"pad","x":5,"y":5,"k":1,"p":1}
+{"t":5000000,"e":"pad","x":5,"y":5,"k":1024,"p":1}
+)";
+    const auto presses = parseKeyPresses(onePad);
+    REQUIRE(presses.size() == 3); // 1024 is not a button; A, B and LT come less than 250 ms apart
+    CHECK(presses[0].t == 1'000'000);
+    CHECK(presses[0].label == "A B LT");
+    CHECK(presses[1].label == "Esc");
+    CHECK(presses[2].label == "D-pad \xE2\x86\x91");
+    CHECK(padButtonName(0x0020) == "View");
+    CHECK(padButtonName(0x20000) == "RT");
+
+    // Two controllers: each is named, and their presses never join.
+    const std::string twoPads = R"({"format":"camawesome-input/0","originX":0,"originY":0,"width":1920,"height":1080}
+{"t":1000000,"e":"pad","x":5,"y":5,"k":4096,"p":1}
+{"t":1050000,"e":"pad","x":5,"y":5,"k":16384,"p":2}
+)";
+    const auto two = parseKeyPresses(twoPads);
+    REQUIRE(two.size() == 2);
+    CHECK(two[0].label == "P1 A");
+    CHECK(two[1].label == "P2 X");
+
+    // Mashing one button: the combo keeps at most five names.
+    std::string mash = R"({"format":"camawesome-input/0","originX":0,"originY":0,"width":1920,"height":1080})";
+    for (int i = 0; i < 8; ++i) mash += "\n{\"t\":" + std::to_string(1'000'000 + i * 100'000) + R"(,"e":"pad","x":5,"y":5,"k":8192,"p":1})";
+    const auto mashed = parseKeyPresses(mash + "\n");
+    REQUIRE(mashed.size() == 1);
+    CHECK(mashed[0].label == "B B B B B");
+    // Clicks are still read past the pad lines.
+    CHECK(parseClicks(onePad).empty());
+}

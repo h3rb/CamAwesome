@@ -10,10 +10,13 @@ endif()
 # Pictures for the timeline strip (image://thumbnails).
 target_sources(camawesome PRIVATE Thumbnails.cpp Thumbnails.hpp)
 
+# Ui.qml: preferences and icon paths every page shares.
+set_source_files_properties(qml/Ui.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+
 qt_add_qml_module(camawesome
     URI CamAwesome
     VERSION 1.0
-    QML_FILES qml/Main.qml qml/AboutDialog.qml qml/ShortcutsDialog.qml qml/RecorderPage.qml qml/RegionPicker.qml qml/Countdown.qml qml/TimelineStrip.qml
+    QML_FILES qml/Main.qml qml/AboutDialog.qml qml/ShortcutsDialog.qml qml/RecorderPage.qml qml/RegionPicker.qml qml/Countdown.qml qml/TimelineStrip.qml qml/Ui.qml
     SOURCES GlobalShortcut.cpp GlobalShortcut.hpp RecordTray.cpp RecordTray.hpp PreviewItem.cpp PreviewItem.hpp ProjectController.cpp ProjectController.hpp StripTest.cpp StripTest.hpp AgentServer.cpp AgentServer.hpp ExportController.cpp ExportController.hpp TaskbarProgress.cpp TaskbarProgress.hpp RecorderController.cpp RecorderController.hpp Waveforms.cpp Waveforms.hpp Transcription.cpp Transcription.hpp SpeechModels.cpp SpeechModels.hpp)
 
 target_link_libraries(camawesome PRIVATE CamAwesome::core CamAwesome::media CamAwesome::render CamAwesome::recorder CamAwesome::transcribe
@@ -28,6 +31,10 @@ endif()
 # The app icon for the window (qrc:/icon/...). camawesome.rc.in puts it in the executable too, for Explorer, the
 # Start menu and the taskbar. scripts/make-icon.py draws it.
 qt_add_resources(camawesome "icon" PREFIX "/icon" BASE "icon" FILES icon/camawesome-256.png)
+
+# The toolbar and inspector icons (qrc:/icons/<name>.svg): one colour, which the style tints to the text's.
+file(GLOB camawesome_icons CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/icons/*.svg")
+qt_add_resources(camawesome "icons" PREFIX "/icons" BASE "icons" FILES ${camawesome_icons})
 
 # The license, notices and third-party license texts, for the About dialog (qrc:/notices/...).
 qt_add_resources(camawesome "notices"

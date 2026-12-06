@@ -231,6 +231,8 @@ Rectangle {
                     }
                 }
                 TextField {
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("The track's name. Enter keeps it, Escape cancels")
                     id: nameField
                     objectName: "trackNameField"
                     z: 4
@@ -698,6 +700,8 @@ Rectangle {
         }
         padding: 4
         TextField {
+            ToolTip.visible: hovered
+            ToolTip.text: qsTr("The marker's name: it names the chapter, the marker frame and the YouTube chapter. Enter keeps it")
             id: markerName
             objectName: "markerName"
             width: 200

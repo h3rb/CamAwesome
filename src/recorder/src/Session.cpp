@@ -40,13 +40,14 @@ void writeInput(const std::string& path, const std::vector<cap::InputEvent>& eve
     // Same format as camawesome-cli capture --input: microseconds from the recording's origin.
     f << "{\"format\":\"camawesome-input/0\",\"originX\":" << area.x << ",\"originY\":" << area.y << ",\"width\":" << area.width
       << ",\"height\":" << area.height << "}\n";
-    static const char* kTypes[] = {"move", "down", "up", "wheel", "key"};
+    static const char* kTypes[] = {"move", "down", "up", "wheel", "key", "pad"};
     for (const auto& e : events) {
         f << "{\"t\":" << (e.timestampNs - originNs) / 1000 << ",\"e\":\"" << kTypes[static_cast<int>(e.type)] << "\",\"x\":" << e.x
           << ",\"y\":" << e.y;
-        if (e.button) f << ",\"b\":" << e.button;
+        if (e.button && e.type != cap::InputEvent::Type::Pad) f << ",\"b\":" << e.button;
         if (e.wheelDelta) f << ",\"w\":" << e.wheelDelta;
         if (e.type == cap::InputEvent::Type::Key) f << ",\"k\":" << e.key << ",\"m\":" << e.modifiers;
+        if (e.type == cap::InputEvent::Type::Pad) f << ",\"k\":" << e.key << ",\"p\":" << e.button;
         f << "}\n";
     }
 }

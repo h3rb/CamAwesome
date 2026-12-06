@@ -89,6 +89,10 @@ struct ExportOptions {
     bool fill = false;
     double focusX = 0.5;
     double focusY = 0.5;
+    // With fill: the crop follows the recorded cursor (core::CursorFollow) instead of holding focusX/focusY,
+    // so a vertical or square cut keeps what is being pointed at in view. Where no recording with a cursor
+    // is on screen, the crop stays where it last was.
+    bool followCursor = false;
     core::Look look; // padding, rounded corners, shadow and background (the project's look)
     // Blur what moves (zooms, slides, the cursor, callouts) the way a camera would: each frame averages
     // kBlurMoments moments over half a frame. Slower to export.

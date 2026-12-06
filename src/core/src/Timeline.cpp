@@ -303,6 +303,9 @@ Json Project::toJson() const
         j["tracks"].push_back(std::move(tj));
     }
     if (!look.empty()) j["look"] = look;
+    if (!canvas.isDefault()) {
+        j["canvas"] = {{"width", canvas.width}, {"height", canvas.height}, {"focusX", canvas.focusX}, {"focusY", canvas.focusY}};
+    }
     if (!markers.empty()) {
         j["markers"] = Json::array();
         for (const auto& k : markers) j["markers"].push_back({{"id", k.id}, {"at", toSeconds(k.at)}, {"label", k.label}});
@@ -317,6 +320,13 @@ Project Project::fromJson(const Json& j)
         Project p;
         p.nextId = j.at("nextId").get<int>();
         if (j.contains("look") && j["look"].is_object()) p.look = j["look"];
+        if (j.contains("canvas") && j["canvas"].is_object()) {
+            const Json& c = j["canvas"];
+            p.canvas.width = std::clamp(c.value("width", 1920), 16, 7680);
+            p.canvas.height = std::clamp(c.value("height", 1080), 16, 4320);
+            p.canvas.focusX = std::clamp(c.value("focusX", 0.5), 0.0, 1.0);
+            p.canvas.focusY = std::clamp(c.value("focusY", 0.5), 0.0, 1.0);
+        }
         for (const auto& k : j.value("markers", Json::array())) {
             p.markers.push_back({k.at("id").get<std::string>(), toMicros(k.at("at")), k.value("label", std::string())});
         }
@@ -1567,6 +1577,28 @@ void addTimelineCommands(CommandBus& bus, Project& p)
                     for (const auto& [name, value] : a.items()) p.look[name] = value;
                     return p.look;
                 });
+            });
+
+    bus.add({"project.set-canvas",
+             "Set the project's frame: its size in pixels (what Export makes by default) and so the part of the 1920x1080 "
+             "canvas that is the picture. Another shape than 16:9 takes the part of the canvas it covers, placed by focusX "
+             "and focusY (0 to 1, the middle by default); the rest is pasteboard, not exported. Only the params given change",
+             schema(R"({"type":"object","properties":{"width":{"type":"integer","minimum":16,"maximum":7680},
+                        "height":{"type":"integer","minimum":16,"maximum":4320},
+                        "focusX":{"type":"number","minimum":0,"maximum":1},"focusY":{"type":"number","minimum":0,"maximum":1}},
+                        "additionalProperties":false})")},
+            [&p](const Json& a) {
+                auto r = changing(p, [&] {
+                    p.canvas.width = a.value("width", p.canvas.width);
+                    p.canvas.height = a.value("height", p.canvas.height);
+                    p.canvas.focusX = a.value("focusX", p.canvas.focusX);
+                    p.canvas.focusY = a.value("focusY", p.canvas.focusY);
+                    const Canvas::Rect f = p.canvas.frame();
+                    return Json{{"width", p.canvas.width}, {"height", p.canvas.height}, {"focusX", p.canvas.focusX},
+                                {"focusY", p.canvas.focusY}, {"frame", {{"x", f.x}, {"y", f.y}, {"width", f.w}, {"height", f.h}}}};
+                });
+                r.label = "Change canvas";
+                return r;
             });
 
     bus.add({"marker.add", "Add a marker: a named point in time to jump to, exported as a chapter",

@@ -1234,3 +1234,42 @@ TEST_CASE("a track can be moved to the front or back and deleted with its clips,
     CHECK(p.tracks[0].clips.size() == 1);
     CHECK(failure(bus, "track.delete", {{"track", "t99"}}).find("no track") != std::string::npos);
 }
+
+TEST_CASE("the canvas sets the frame's size and its part of the canvas, saved and undoable", "[core][timeline]")
+{
+    Project p;
+    CommandBus bus;
+    addTimelineCommands(bus, p);
+    CHECK(p.canvas.isDefault());
+    CHECK(p.canvas.frame().w == kCanvasWidth);
+    CHECK_FALSE(p.toJson().contains("canvas"));
+
+    // Vertical: the middle 607.5 x 1080 of the canvas.
+    const Json r = bus.execute("project.set-canvas", {{"width", 1080}, {"height", 1920}});
+    CHECK(r["frame"]["width"].get<double>() == Catch::Approx(607.5));
+    CHECK(r["frame"]["x"].get<double>() == Catch::Approx((1920 - 607.5) / 2));
+    CHECK(r["frame"]["height"].get<double>() == 1080);
+    // Focus moves it, kept on the canvas.
+    bus.execute("project.set-canvas", {{"focusX", 0.0}});
+    CHECK(p.canvas.frame().x == 0);
+    CHECK(p.canvas.width == 1080);
+    // Wider than 16:9 cuts the top and bottom instead; the same shape larger is the whole canvas.
+    Canvas wide;
+    wide.width = 2560;
+    wide.height = 1080;
+    CHECK(wide.frame().w == kCanvasWidth);
+    CHECK(wide.frame().h == Catch::Approx(810));
+    Canvas uhd;
+    uhd.width = 3840;
+    uhd.height = 2160;
+    CHECK(uhd.frame().w == kCanvasWidth);
+    CHECK(uhd.frame().h == kCanvasHeight);
+
+    const Project back = Project::fromJson(p.toJson());
+    CHECK(back.canvas.width == 1080);
+    CHECK(back.canvas.height == 1920);
+    CHECK(back.canvas.focusX == 0);
+    bus.undo();
+    bus.undo();
+    CHECK(p.canvas.isDefault());
+}
