@@ -246,7 +246,8 @@ void ProjectController::addProjectCommands()
                  newProject();
                  return core::CommandResult{};
              });
-    bus_.add({"clip.key-callouts", "Show the keyboard shortcuts pressed during the recording under a clip (its .input.jsonl) as "
+    bus_.add({"clip.key-callouts", "Show the keyboard shortcuts and game controller buttons pressed during the recording under a "
+                                   "clip (its .input.jsonl) as "
                                    "key-cap callouts on an overlay track, each up to `duration` seconds or until the next one, "
                                    "as one undo step",
               schema(R"({"type":"object","properties":{"clip":{"type":"string"},
@@ -270,7 +271,7 @@ void ProjectController::addProjectCommands()
                  for (core::KeyPress& k : core::parseKeyPresses(f.readAll().toStdString())) // throws for a bad log
                      if (k.t >= c.in && k.t < c.sourceEnd()) keys.push_back(std::move(k));
                  const auto onTimeline = [&c](core::Micros t) { return c.start + static_cast<core::Micros>(std::llround(static_cast<double>(t - c.in) / c.speed)); };
-                 if (keys.empty()) throw std::runtime_error("no keyboard shortcuts were pressed in this part of the recording");
+                 if (keys.empty()) throw std::runtime_error("no keyboard shortcuts or controller buttons were pressed in this part of the recording");
                  const auto longest = static_cast<core::Micros>(std::llround(a.value("duration", 1.5) * 1e6));
                  core::Json ids = core::Json::array();
                  bus_.beginGroup("Key callouts");

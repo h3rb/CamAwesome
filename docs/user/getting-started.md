@@ -59,6 +59,7 @@ Each of these is added at the playhead for 3 seconds, on a track of its own, and
 - **Zoom** (Z) adds a zoom clip: drag its box on the preview to choose what fills the frame. Zooms that touch pan from one to the next.
 - A recording made with CamAwesome knows where you clicked. Select it and press **Auto zoom** to zoom in on each click.
 - The recorded cursor is drawn smoothly, with rings on clicks. The recording's settings (**Cursor**, **Smooth**, **Click rings**) turn each of those off.
+- **Key callouts** shows the keyboard shortcuts pressed in a recording (such as Ctrl + S) as key caps, and the buttons pressed on an Xbox or other XInput game controller (A, B, LT, D-pad ↑). Buttons pressed less than a quarter second apart show together as a combo, such as "A B LT". With two or more controllers, each is labelled P1, P2 and so on. Typing is never recorded.
 
 ### Motion
 

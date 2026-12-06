@@ -168,7 +168,7 @@ The saved form is `Project::toJson()` (`"format": "camawesome-project/0"`). `Pro
 | `project.save` | `path` (optional after the first save) | `{path}` |
 | `project.open` | `path` | `{path}` |
 | `project.new` | none | null |
-| `clip.key-callouts` | `clip` (a recording), `duration` (1.5) | `{keys, added, callouts}`: a `keys` callout (key caps such as Ctrl + S) on an overlay track for each keyboard shortcut pressed during the recording, from `<video>.input.jsonl`, each until the next or `duration` seconds, as one undo step. Recordings keep only shortcuts (a key with Ctrl, Alt or Windows held, F1 to F24, Esc), never typing. In the app: Key callouts on a selected recording |
+| `clip.key-callouts` | `clip` (a recording), `duration` (1.5) | `{keys, added, callouts}`: a `keys` callout (key caps such as Ctrl + S) on an overlay track for each keyboard shortcut or game controller combo (XInput buttons and triggers; presses under 250 ms apart joined, as "A B LT"; "P2 A" with several controllers) pressed during the recording, from `<video>.input.jsonl`, each until the next or `duration` seconds, as one undo step. Recordings keep only shortcuts (a key with Ctrl, Alt or Windows held, F1 to F24, Esc), never typing. In the app: Key callouts on a selected recording |
 | `zoom.auto` | `clip` (a recording), `scale` (2) | `{clicks, added, skipped, zooms}`: zooms where the recording was left-clicked, from `<video>.input.jsonl`, as one undo step; places that already have a zoom are skipped |
 | `project.missing-media` | none | `[{id, path, name}]`, media whose file is gone |
 | `project.relink` | `media`, `path` | `{missing}`: probes the file, runs `media.relink`, then relinks other missing files found by name in the same folder, as one undo step |
