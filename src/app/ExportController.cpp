@@ -151,7 +151,7 @@ void ExportController::setProject(ProjectController* project)
                  "from":{"type":"number","minimum":0,"default":0},
                  "to":{"type":"number","minimum":0},
                  "captions":{"enum":["burn","file","both","none"],"default":"burn"},
-                 "framing":{"enum":["fit","fill"],"default":"fit"},
+                 "framing":{"enum":["fit","fill","follow"],"default":"fit"},
                  "focusX":{"type":"number","minimum":0,"maximum":1,"default":0.5},
                  "focusY":{"type":"number","minimum":0,"maximum":1,"default":0.5},
                  "motionBlur":{"type":"boolean","default":false},
@@ -171,7 +171,9 @@ void ExportController::setProject(ProjectController* project)
                 if (a.contains("to")) o.toNs = static_cast<std::int64_t>(a["to"].get<double>() * 1e9);
                 const std::string captions = a.value("captions", std::string("burn"));
                 o.burnCaptions = captions == "burn" || captions == "both";
-                o.fill = a.value("framing", std::string("fit")) == "fill";
+                const std::string framing = a.value("framing", std::string("fit"));
+                o.fill = framing == "fill" || framing == "follow";
+                o.followCursor = framing == "follow";
                 o.focusX = a.value("focusX", 0.5);
                 o.focusY = a.value("focusY", 0.5);
                 o.motionBlur = a.value("motionBlur", false);
@@ -276,7 +278,8 @@ bool ExportController::start(const QString& path, int width, int height, int fps
     o.codec = codec == QStringLiteral("hevc") ? "hevc" : "h264";
     o.bitrate = bitrateFor(quality.toStdString(), o.codec, width, height, fps);
     o.burnCaptions = captions == QStringLiteral("burn") || captions == QStringLiteral("both");
-    o.fill = framing == QStringLiteral("fill");
+    o.fill = framing == QStringLiteral("fill") || framing == QStringLiteral("follow");
+    o.followCursor = framing == QStringLiteral("follow");
     o.motionBlur = motionBlur;
     o.fromNs = static_cast<std::int64_t>(std::max(0.0, fromSeconds_) * 1e9);
     if (toSeconds_ > fromSeconds_) o.toNs = static_cast<std::int64_t>(toSeconds_ * 1e9);

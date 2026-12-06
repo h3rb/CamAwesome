@@ -228,7 +228,9 @@ ApplicationWindow {
                     { text: qsTr("Vertical 9:16, cropped"), width: 1080, height: 1920, framing: "fill" },
                     { text: qsTr("Vertical 9:16, whole"), width: 1080, height: 1920, framing: "fit" },
                     { text: qsTr("Square 1:1, cropped"), width: 1080, height: 1080, framing: "fill" },
-                    { text: qsTr("Square 1:1, whole"), width: 1080, height: 1080, framing: "fit" }
+                    { text: qsTr("Square 1:1, whole"), width: 1080, height: 1080, framing: "fit" },
+                    { text: qsTr("Vertical 9:16, follows the cursor"), width: 1080, height: 1920, framing: "follow" },
+                    { text: qsTr("Square 1:1, follows the cursor"), width: 1080, height: 1080, framing: "follow" }
                 ]
             }
             Item { Layout.preferredWidth: 1; visible: !exportOptions.wav }
@@ -237,7 +239,7 @@ ApplicationWindow {
                 Layout.preferredWidth: 240
                 wrapMode: Text.Wrap
                 opacity: 0.7
-                text: qsTr("Cropped fills the frame and cuts off the sides of the picture; whole shows all of it with bars.")
+                text: qsTr("Cropped fills the frame and cuts off the sides of the picture; whole shows all of it with bars; follows the cursor crops like cropped, but moves with the recorded cursor.")
             }
 
             Label { text: qsTr("GIF size"); visible: exportOptions.gif }
