@@ -26,6 +26,8 @@ The **Record** tab is where a video starts.
 
 **Ctrl+Shift+R** starts and stops recording from any app. The notification-area icon turns red while recording, and its menu can stop it too. When you stop, the recording is added to the end of the timeline (you can turn that off).
 
+While recording, press **Marker** or **Ctrl+Shift+F8** from any app to mark a moment worth coming back to, such as a bug as it happens. The markers go on the timeline with the recording, named Marker 1, Marker 2 and so on, so you can jump to them and rename them. They're saved next to the recording as it goes (`<recording>.markers.json`), so they come back when you add the file again, even after a crash.
+
 ### Instant replay
 
 To catch a moment you didn't know was coming, such as a bug or a great play, tick **Instant replay: Keep only the last** and pick 15 seconds, 30 seconds, 1 minute or 2 minutes, then press **Start replay**. CamAwesome records as usual but keeps only that last stretch, in memory, so it can run all session without filling the disk. When something worth keeping happens, press **Save replay** or **Ctrl+Shift+F9** from any app. The stretch is saved as "Replay" with the date and time in your recordings folder, and added to the timeline like a recording. Recording goes on, so you can save again later. **Stop** ends it; anything not saved is thrown away.

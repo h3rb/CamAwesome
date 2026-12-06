@@ -130,8 +130,11 @@ public:
     Q_INVOKABLE bool addUrls(const QList<QUrl>& urls);
     // Puts a file at the end of the first video track (a new "Screen" track if there is none): where
     // a finished recording goes. One undo step. Returns the new clip's id, or "" (and sets error).
+    // Both add the markers dropped while recording (<file>.markers.json, markersPathFor) to the timeline.
     Q_INVOKABLE QString appendFile(const QString& path);
     Q_INVOKABLE bool hasMedia(const QString& path) const;
+    // Where the recorder keeps the markers dropped during a recording: {"markers":[{"at":seconds,"label":...}]}.
+    static QString markersPathFor(const QString& mediaPath);
     QVariantList missingMedia() const;
     QVariantList mediaFiles() const;
     // Puts a whole media file on the timeline at `at` seconds: on the first video track (audio, for a
@@ -175,6 +178,8 @@ signals:
     void speechChanged();
 
 private:
+    // marker.add for each marker of the recording at `path` that falls within its `seconds`, shifted to `start`.
+    void addRecordingMarkers(const QString& path, double start, double seconds);
     // A recording's webcam is a second video track in the same file. Copies it once (no re-encoding) into
     // "<name> webcam.mkv" beside the recording and puts it on a video track just above `screenTrack`, as a
     // picture in the bottom right corner, in step with the screen clip at `start` that is `seconds` long.
