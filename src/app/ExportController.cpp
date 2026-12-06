@@ -156,6 +156,7 @@ void ExportController::setProject(ProjectController* project)
                  "focusX":{"type":"number","minimum":0,"maximum":1,"default":0.5},
                  "focusY":{"type":"number","minimum":0,"maximum":1,"default":0.5},
                  "motionBlur":{"type":"boolean","default":false},
+                 "chapters":{"type":"boolean","default":false},
                  "loudness":{"type":"number","minimum":-40,"maximum":-5}},
                  "required":["path"],"additionalProperties":false})"),
              false},
@@ -179,10 +180,11 @@ void ExportController::setProject(ProjectController* project)
                 o.loudness = a.value("loudness", 0.0);
                 const bool fit = a.value("quality", std::string("standard")) == "size";
                 QString why;
-                if (!begin(o, captions == "file" || captions == "both", &why, fit ? a.value("sizeMB", 10.0) : 0.0))
+                if (!startParts(o, a.value("chapters", false) && !isStill(QString::fromStdString(o.path)), captions == "file" || captions == "both",
+                                &why, fit ? a.value("sizeMB", 10.0) : 0.0))
                     throw std::runtime_error(why.toStdString());
                 core::CommandResult r;
-                r.value = {{"exporting", true}, {"path", o.path}, {"frames", totalFrames_}};
+                r.value = {{"exporting", true}, {"path", lastOptions_.path}, {"frames", totalFrames_}, {"queued", queued_.size()}};
                 if (fit) r.value["bitrate"] = bitrate_;
                 if (!srt_.empty()) r.value["captionsFile"] = srtPathFor(QString::fromStdString(o.path)).toStdString();
                 return r;
@@ -204,6 +206,30 @@ void ExportController::setProject(ProjectController* project)
                 if (!running_) throw std::runtime_error("not exporting");
                 cancel_ = true;
                 return core::CommandResult{};
+            });
+    bus.add({"export.queue-shapes", "While a video export runs, queue the same export again in other shapes, one after another: "
+                                    "each is saved beside it with `suffix` added to the name; the bitrate scales with the area",
+             core::Json::parse(R"({"type":"object","properties":{
+                 "shapes":{"type":"array","minItems":1,"items":{"type":"object","properties":{
+                     "width":{"type":"integer","minimum":16,"maximum":7680},
+                     "height":{"type":"integer","minimum":16,"maximum":4320},
+                     "framing":{"enum":["fit","fill"],"default":"fill"},
+                     "suffix":{"type":"string","minLength":1}},
+                     "required":["width","height","suffix"],"additionalProperties":false}}},
+                 "required":["shapes"],"additionalProperties":false})"),
+             false},
+            [this](const core::Json& a) {
+                QVariantList shapes;
+                for (const auto& s : a["shapes"])
+                    shapes.append(QVariantMap{{QStringLiteral("width"), s["width"].get<int>()},
+                                              {QStringLiteral("height"), s["height"].get<int>()},
+                                              {QStringLiteral("framing"), QString::fromStdString(s.value("framing", std::string("fill")))},
+                                              {QStringLiteral("suffix"), QString::fromStdString(s["suffix"].get<std::string>())}});
+                const int added = queueShapes(shapes);
+                if (added == 0) throw std::runtime_error("no video export is running");
+                core::CommandResult r;
+                r.value = {{"queued", added}};
+                return r;
             });
 
     // Plugins: the built-in ones and the user's own. Not undoable: they change files, not the project.
@@ -294,13 +320,84 @@ bool ExportController::start(const QString& path, int width, int height, int fps
     if (toSeconds_ > fromSeconds_) o.toNs = static_cast<std::int64_t>(toSeconds_ * 1e9);
     o.loudness = loudness_;
     QString why;
-    if (!begin(o, captions == QStringLiteral("file") || captions == QStringLiteral("both"), &why,
-               quality == QStringLiteral("size") ? targetMB_ : 0.0)) {
+    if (!startParts(o, splitChapters_ && !isStill(path), captions == QStringLiteral("file") || captions == QStringLiteral("both"), &why,
+                    quality == QStringLiteral("size") ? targetMB_ : 0.0)) {
         status_ = why;
         emit stateChanged();
         return false;
     }
     return true;
+}
+
+bool ExportController::startParts(const render::ExportOptions& options, bool chapters, bool captionsFile, QString* why, double targetMB)
+{
+    if (running_) {
+        *why = tr("An export is already running"); // and its queue stays as it is
+        return false;
+    }
+    std::vector<render::ExportOptions> parts{options};
+    if (chapters && project_ != nullptr) {
+        std::int64_t end = options.toNs;
+        if (end < 0) {
+            end = 0;
+            for (const auto& c : clipsOf(project_->project())) end = std::max(end, c.startNs + c.durationNs);
+        }
+        parts = chapterParts(options, end, project_->project().markers);
+    }
+    queued_.assign(parts.begin() + 1, parts.end());
+    queueTargetMB_ = targetMB;
+    if (!begin(parts.front(), captionsFile, why, targetMB)) {
+        queued_.clear();
+        return false;
+    }
+    return true;
+}
+
+QString ExportController::safeFileName(const QString& name)
+{
+    QString out;
+    for (const QChar c : name) out += c.unicode() < 32 || QStringLiteral("\\/:*?\"<>|").contains(c) ? QLatin1Char(' ') : c;
+    out = out.simplified();
+    while (out.endsWith(QLatin1Char('.'))) out.chop(1);
+    return out.left(80).trimmed();
+}
+
+std::vector<render::ExportOptions> ExportController::chapterParts(const render::ExportOptions& options, std::int64_t endNs,
+                                                                  const std::vector<core::Marker>& markers)
+{
+    constexpr std::int64_t kShortest = 500'000'000; // a marker this close to an edge starts no chapter of its own
+    struct Cut {
+        std::int64_t at;
+        QString name;
+    };
+    std::vector<Cut> cuts;
+    QString firstName = tr("Intro");
+    for (std::size_t i = 0; i < markers.size(); ++i) {
+        const std::int64_t at = markers[i].at * 1000;
+        const QString name = markers[i].label.empty() ? tr("Chapter %1").arg(i + 1) : QString::fromStdString(markers[i].label);
+        if (at > options.fromNs - kShortest && at < options.fromNs + kShortest) firstName = name;
+        else if (at > options.fromNs && at < endNs - kShortest && (cuts.empty() || at - cuts.back().at >= kShortest)) cuts.push_back({at, name});
+    }
+    if (cuts.empty()) return {options};
+    cuts.insert(cuts.begin(), Cut{options.fromNs, firstName});
+    const QFileInfo file(QString::fromStdString(options.path));
+    const int digits = std::max(2, static_cast<int>(QString::number(cuts.size()).size()));
+    std::vector<render::ExportOptions> parts;
+    for (std::size_t i = 0; i < cuts.size(); ++i) {
+        render::ExportOptions o = options;
+        o.fromNs = cuts[i].at;
+        o.toNs = i + 1 < cuts.size() ? cuts[i + 1].at : endNs;
+        QString name = safeFileName(cuts[i].name);
+        if (name.isEmpty()) name = tr("Chapter %1").arg(i + 1);
+        o.path = file.dir()
+                     .filePath(QStringLiteral("%1 - %2 %3.%4")
+                                   .arg(file.completeBaseName())
+                                   .arg(static_cast<int>(i + 1), digits, 10, QLatin1Char('0'))
+                                   .arg(name, file.suffix()))
+                     .toStdString();
+        parts.push_back(std::move(o));
+    }
+    return parts;
 }
 
 bool ExportController::saveFrame(const QString& path, double seconds, int width, int height)
@@ -385,6 +482,9 @@ bool ExportController::begin(const render::ExportOptions& options, bool captions
     emit stateChanged();
 
     // The worker gets a copy of the timeline, so editing during an export changes nothing in the file.
+    lastOptions_ = withPlugins;
+    lastCaptionsFile_ = captionsFile;
+    if (!queued_.empty()) status_ += tr(" (%1 more queued)").arg(queued_.size());
     worker_ = std::thread([this, clips = std::move(clips), options = std::move(withPlugins)] {
         render::ExportResult result;
         QString error;
@@ -439,6 +539,51 @@ void ExportController::done(const render::ExportResult& result, const QString& e
     emit stateChanged();
     if (result.elapsedS > 10 || !error.isEmpty()) taskbar::flashIfInBack(); // a long one, or a failure, while in the back
     emit finished(path, error);
+    // The next shape of queueShapes, unless this one failed or was cancelled.
+    if (!error.isEmpty() || result.cancelled) queued_.clear();
+    if (!queued_.empty()) {
+        const render::ExportOptions next = queued_.front();
+        queued_.erase(queued_.begin());
+        QString why;
+        if (!begin(next, lastCaptionsFile_, &why, queueTargetMB_)) {
+            queued_.clear();
+            status_ = why;
+            emit stateChanged();
+        }
+    }
+}
+
+int ExportController::queueShapes(const QVariantList& shapes)
+{
+    const QString main = QString::fromStdString(lastOptions_.path);
+    if (!running_ || isStill(main) || isGif(main) || main.endsWith(QStringLiteral(".wav"), Qt::CaseInsensitive)) return 0;
+    // Every export already lined up (the running one and its chapters) again in each shape.
+    std::vector<render::ExportOptions> jobs{lastOptions_};
+    jobs.insert(jobs.end(), queued_.begin(), queued_.end());
+    int added = 0;
+    for (const QVariant& v : shapes) {
+        const QVariantMap s = v.toMap();
+        for (const render::ExportOptions& job : jobs) {
+            render::ExportOptions o = job;
+            o.width = s.value(QStringLiteral("width"), 1920).toInt();
+            o.height = s.value(QStringLiteral("height"), 1080).toInt();
+            if (o.width < 16 || o.height < 16) continue;
+            o.fill = s.value(QStringLiteral("framing")).toString() == QStringLiteral("fill");
+            const double area = static_cast<double>(job.width) * job.height;
+            if (o.bitrate > 0 && area > 0) o.bitrate = static_cast<std::int64_t>(static_cast<double>(o.bitrate) * o.width * o.height / area);
+            const QFileInfo file(QString::fromStdString(job.path));
+            o.path = file.dir()
+                         .filePath(file.completeBaseName() + s.value(QStringLiteral("suffix")).toString() + QStringLiteral(".") + file.suffix())
+                         .toStdString();
+            queued_.push_back(std::move(o));
+            ++added;
+        }
+    }
+    if (added > 0) {
+        status_ += tr(" (%1 more queued)").arg(queued_.size());
+        emit stateChanged();
+    }
+    return added;
 }
 
 } // namespace camawesome::app
