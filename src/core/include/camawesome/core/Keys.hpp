@@ -68,6 +68,31 @@ inline std::string keyName(int vk)
     }
 }
 
+// Game controller buttons in the log: {"e":"pad","t":..,"k":<XInput button bit, or 0x10000 / 0x20000 for the
+// left / right trigger>,"p":<controller 1 to 4>}. Named as on an Xbox controller; "" for an unknown code.
+inline std::string padButtonName(int code)
+{
+    switch (code) {
+    case 0x0001: return "D-pad \xE2\x86\x91";
+    case 0x0002: return "D-pad \xE2\x86\x93";
+    case 0x0004: return "D-pad \xE2\x86\x90";
+    case 0x0008: return "D-pad \xE2\x86\x92";
+    case 0x0010: return "Menu";
+    case 0x0020: return "View";
+    case 0x0040: return "L3"; // left stick pressed
+    case 0x0080: return "R3";
+    case 0x0100: return "LB";
+    case 0x0200: return "RB";
+    case 0x1000: return "A";
+    case 0x2000: return "B";
+    case 0x4000: return "X";
+    case 0x8000: return "Y";
+    case 0x10000: return "LT";
+    case 0x20000: return "RT";
+    default: return {};
+    }
+}
+
 // A shortcut: a key pressed with Ctrl, Alt or Windows held, or F1 to F24 or Esc on their own.
 inline bool isShortcut(int vk, int modifiers)
 {
@@ -88,7 +113,12 @@ inline std::string keyLabel(int vk, int modifiers)
     return out + key;
 }
 
-// The shortcuts of an input log, in time order. Throws std::invalid_argument for a file that is not one.
+// The shortcuts and controller buttons of an input log, in time order. Controller presses less than
+// kPadComboGap apart are joined into one ("A B X", at most kPadComboMax buttons), so fast play reads as
+// combos rather than flicker; each is prefixed with the controller's number when the log has more than one
+// ("P2 A"). Throws std::invalid_argument for a file that is not an input log.
+constexpr Micros kPadComboGap = 250'000;
+constexpr int kPadComboMax = 5;
 inline std::vector<KeyPress> parseKeyPresses(const std::string& text)
 {
     std::istringstream in(text);
@@ -99,11 +129,49 @@ inline std::vector<KeyPress> parseKeyPresses(const std::string& text)
         throw std::invalid_argument("not a camawesome-input/0 log");
     }
     std::vector<KeyPress> out;
+    std::vector<std::pair<KeyPress, int>> pads; // with the controller's number
+    int firstPad = 0;
+    bool severalPads = false;
     while (std::getline(in, line)) {
         const Json e = Json::parse(line, nullptr, false);
-        if (e.is_discarded() || !e.is_object() || e.value("e", std::string()) != "key") continue;
+        if (e.is_discarded() || !e.is_object()) continue;
+        const std::string type = e.value("e", std::string());
+        if (type == "pad") {
+            std::string label = padButtonName(e.value("k", 0));
+            if (label.empty()) continue;
+            const int pad = e.value("p", 1);
+            if (firstPad == 0) firstPad = pad;
+            severalPads = severalPads || pad != firstPad;
+            pads.push_back({{e.value("t", Micros{0}), std::move(label)}, pad});
+            continue;
+        }
+        if (type != "key") continue;
         std::string label = keyLabel(e.value("k", 0), e.value("m", 0));
         if (!label.empty()) out.push_back({e.value("t", Micros{0}), std::move(label)});
+    }
+    std::stable_sort(pads.begin(), pads.end(), [](const auto& a, const auto& b) { return a.first.t < b.first.t; });
+    struct Combo {
+        KeyPress first;
+        Micros last = 0;
+        int count = 0;
+    };
+    std::vector<std::pair<Combo, int>> combos;
+    for (auto& [press, pad] : pads) {
+        auto open = std::find_if(combos.rbegin(), combos.rend(), [which = pad](const auto& c) { return c.second == which; });
+        if (open != combos.rend() && press.t - open->first.last < kPadComboGap) {
+            open->first.last = press.t;
+            if (open->first.count < kPadComboMax) {
+                open->first.first.label += " " + press.label;
+                ++open->first.count;
+            }
+            continue;
+        }
+        const Micros t = press.t;
+        combos.push_back({Combo{std::move(press), t, 1}, pad});
+    }
+    for (auto& [combo, pad] : combos) {
+        if (severalPads) combo.first.label = "P" + std::to_string(pad) + " " + combo.first.label;
+        out.push_back(std::move(combo.first));
     }
     std::stable_sort(out.begin(), out.end(), [](const KeyPress& a, const KeyPress& b) { return a.t < b.t; });
     return out;

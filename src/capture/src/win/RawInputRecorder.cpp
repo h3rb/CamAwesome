@@ -4,10 +4,14 @@
 // system and are what anti-cheat software flags. Raw Input with RIDEV_INPUTSINK is read-only and per-process.
 // The keyboard is read only for shortcuts: a key pressed with Ctrl, Alt or Windows held, or F1 to F24 and Esc.
 // Typing (letters, digits, Shift with them, AltGr characters) is never kept, so no text or password is saved.
+// Game controllers (XInput: Xbox and compatible pads) are polled on a timer for button presses, so a game
+// recording can show which buttons were pressed.
 #include "camawesome/capture/Capture.hpp"
 
 #include <windows.h>
+#include <Xinput.h>
 
+#include <array>
 #include <climits>
 #include <condition_variable>
 #include <mutex>
@@ -82,6 +86,13 @@ private:
         keyboard.usUsage = 0x06; // keyboard
         RegisterRawInputDevices(&keyboard, 1, sizeof(keyboard));
 
+        // XInput, loaded at run time: a missing DLL only means no controller buttons.
+        xinput_ = LoadLibraryW(L"xinput1_4.dll");
+        if (xinput_ != nullptr) {
+            getState_ = reinterpret_cast<decltype(getState_)>(GetProcAddress(xinput_, "XInputGetState"));
+            if (getState_ != nullptr) SetTimer(hwnd, kPadTimer, 8, nullptr); // as fast as the system timer allows
+        }
+
         MSG msg;
         PeekMessageW(&msg, nullptr, 0, 0, PM_NOREMOVE); // create the queue before signalling
         signalReady();
@@ -94,7 +105,11 @@ private:
         keyboard.dwFlags = RIDEV_REMOVE;
         keyboard.hwndTarget = nullptr;
         RegisterRawInputDevices(&keyboard, 1, sizeof(keyboard));
+        KillTimer(hwnd, kPadTimer);
         DestroyWindow(hwnd);
+        getState_ = nullptr;
+        if (xinput_ != nullptr) FreeLibrary(xinput_);
+        xinput_ = nullptr;
     }
 
     static LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
@@ -104,6 +119,10 @@ private:
             if (self != nullptr) {
                 self->onInput(reinterpret_cast<HRAWINPUT>(lParam));
             }
+        } else if (message == WM_TIMER && wParam == kPadTimer) {
+            auto* self = reinterpret_cast<RawInputRecorder*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+            if (self != nullptr) self->pollPads();
+            return 0;
         }
         return DefWindowProcW(hwnd, message, wParam, lParam);
     }
@@ -155,6 +174,41 @@ private:
         }
     }
 
+    // New presses on each connected controller: buttons, and a trigger pulled past half way. Asking about a
+    // controller that is not there is slow, so an empty slot is only checked again every two seconds.
+    void pollPads()
+    {
+        if (getState_ == nullptr) return;
+        const auto now = monotonicNowNs();
+        for (DWORD i = 0; i < XUSER_MAX_COUNT; ++i) {
+            Pad& pad = pads_[i];
+            if (!pad.connected && now < pad.retryNs) continue;
+            XINPUT_STATE state{};
+            if (getState_(i, &state) != ERROR_SUCCESS) {
+                pad = Pad{};
+                pad.retryNs = now + 2'000'000'000LL;
+                continue;
+            }
+            int held = state.Gamepad.wButtons;
+            if (state.Gamepad.bLeftTrigger > 128) held |= InputEvent::kPadLeftTrigger;
+            if (state.Gamepad.bRightTrigger > 128) held |= InputEvent::kPadRightTrigger;
+            // The first reading of a controller only learns what is already held.
+            const int pressed = pad.connected ? held & ~pad.held : 0;
+            pad.connected = true;
+            pad.held = held;
+            if (pressed == 0) continue;
+            POINT pos{};
+            GetCursorPos(&pos);
+            std::lock_guard lock(mutex_);
+            for (int bit = 1; bit <= InputEvent::kPadRightTrigger; bit <<= 1) {
+                if ((pressed & bit) == 0) continue;
+                InputEvent e{InputEvent::Type::Pad, now, pos.x, pos.y, static_cast<int>(i) + 1, 0};
+                e.key = bit;
+                events_.push_back(e);
+            }
+        }
+    }
+
     void onKey(const RAWKEYBOARD& k)
     {
         const bool up = (k.Flags & RI_KEY_BREAK) != 0;
@@ -198,6 +252,15 @@ private:
         events_.push_back(e);
     }
 
+    static constexpr UINT_PTR kPadTimer = 1;
+    struct Pad {
+        bool connected = false;
+        int held = 0;
+        std::int64_t retryNs = 0;
+    };
+    HMODULE xinput_ = nullptr;
+    DWORD(WINAPI* getState_)(DWORD, XINPUT_STATE*) = nullptr;
+    std::array<Pad, XUSER_MAX_COUNT> pads_{};
     std::thread thread_;
     DWORD threadId_ = 0;
     int modifiers_ = 0;

@@ -12,6 +12,7 @@
 #include <QDateTime>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSaveFile>
 #include <QDir>
 #include <QSettings>
 #include <QStandardPaths>
@@ -142,6 +143,8 @@ bool RecorderController::start(const QVariantMap& config)
         lastFile_ = path;
         emit lastFileChanged();
     }
+    markers_.clear();
+    emit markersChanged();
     recording_ = true;
     emit recordingChanged();
     setMessage(replay_ ? tr("Instant replay: the last %1 s are kept in memory until you save them").arg(replaySeconds)
@@ -225,6 +228,26 @@ void RecorderController::finishReplay(const QString& path, double seconds, const
     emit recordingFinished(path);
 }
 
+double RecorderController::addMarker()
+{
+    if (!recording_ || saving_ || replay_ || !session_) return -1;
+    const double at = session_->status().seconds;
+    markers_.push_back(at);
+    emit markersChanged();
+    // Written whole after every marker, so a crash mid-recording keeps them with the repaired file.
+    core::Json list = core::Json::array();
+    for (std::size_t i = 0; i < markers_.size(); ++i) {
+        list.push_back({{"at", markers_[i]}, {"label", tr("Marker %1").arg(i + 1).toStdString()}});
+    }
+    QSaveFile f(ProjectController::markersPathFor(lastFile_));
+    if (f.open(QIODevice::WriteOnly)) {
+        f.write(QByteArray::fromStdString(core::Json{{"markers", list}}.dump(1)));
+        f.commit();
+    }
+    setMessage(tr("Marker %1 at %2 s").arg(markers_.size()).arg(at, 0, 'f', 1));
+    return at;
+}
+
 void RecorderController::setProject(ProjectController* project)
 {
     if (project == project_) return;
@@ -261,6 +284,15 @@ void RecorderController::setProject(ProjectController* project)
                 stop();
                 core::CommandResult r;
                 r.value = {{"saving", true}}; // record.status reports the file once it is closed
+                return r;
+            });
+    bus.add({"record.marker", "Mark this moment of the recording; it goes on the timeline with the recording",
+             core::Json::parse(R"({"type":"object","additionalProperties":false})"), false},
+            [this](const core::Json&) {
+                const double at = addMarker();
+                if (at < 0) throw std::runtime_error("not recording");
+                core::CommandResult r;
+                r.value = {{"at", at}, {"markers", markers_.size()}};
                 return r;
             });
     bus.add({"record.save-replay",

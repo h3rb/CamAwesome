@@ -109,7 +109,7 @@ public:
 
 // Cursor and click data for auto-zoom and cursor effects, recorded beside the video.
 struct InputEvent {
-    enum class Type : std::uint8_t { Move, ButtonDown, ButtonUp, Wheel, Key };
+    enum class Type : std::uint8_t { Move, ButtonDown, ButtonUp, Wheel, Key, Pad };
     Type type = Type::Move;
     std::int64_t timestampNs = 0;
     int x = 0;                // virtual-desktop pixels
@@ -117,9 +117,11 @@ struct InputEvent {
     int button = 0;           // 1 left, 2 right, 3 middle, 4/5 extra
     int wheelDelta = 0;
     // Key: a keyboard shortcut pressed (core/Keys.hpp says which are kept: never plain typing).
-    int key = 0;              // Windows virtual-key code
+    int key = 0;              // Windows virtual-key code. Pad: the game controller button pressed (an XInput
+                              // button bit, or kPadLeftTrigger / kPadRightTrigger); `button` is the controller, 1 to 4
     int modifiers = 0;        // kCtrl | kAlt | kShift | kWin
     static constexpr int kCtrl = 1, kAlt = 2, kShift = 4, kWin = 8;
+    static constexpr int kPadLeftTrigger = 0x10000, kPadRightTrigger = 0x20000;
 };
 
 class InputRecorder {

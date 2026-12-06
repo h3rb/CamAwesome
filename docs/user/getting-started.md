@@ -26,6 +26,8 @@ The **Record** tab is where a video starts.
 
 **Ctrl+Shift+R** starts and stops recording from any app. The notification-area icon turns red while recording, and its menu can stop it too. When you stop, the recording is added to the end of the timeline (you can turn that off).
 
+While recording, press **Marker** or **Ctrl+Shift+F8** from any app to mark a moment worth coming back to, such as a bug as it happens. The markers go on the timeline with the recording, named Marker 1, Marker 2 and so on, so you can jump to them and rename them. They're saved next to the recording as it goes (`<recording>.markers.json`), so they come back when you add the file again, even after a crash.
+
 ### Instant replay
 
 To catch a moment you didn't know was coming, such as a bug or a great play, tick **Instant replay: Keep only the last** and pick 15 seconds, 30 seconds, 1 minute or 2 minutes, then press **Start replay**. CamAwesome records as usual but keeps only that last stretch, in memory, so it can run all session without filling the disk. When something worth keeping happens, press **Save replay** or **Ctrl+Shift+F9** from any app. The stretch is saved as "Replay" with the date and time in your recordings folder, and added to the timeline like a recording. Recording goes on, so you can save again later. **Stop** ends it; anything not saved is thrown away.
@@ -38,14 +40,16 @@ If the app or the computer stops while recording, the next start offers to repai
 
 ## Edit
 
-The **Preview** tab holds the timeline: one row per track, the preview above it, and the transport (Play, mute, frame steps) below.
+The **Preview** tab has, from the top: the toolbar, the picture, the **inspector**, the timeline (one row per track) and the transport (Play, mute, frame steps).
 
 - **Add media…** brings in video and sound files; each goes on a track of its own. You can also drop files on the preview, or start with **Open project…**.
-- **Select** a clip by clicking it. Its settings appear on the row under the toolbar.
+- **Select** a clip by clicking it. Its settings appear in the inspector, the bar between the picture and the timeline. The inspector stays in place when nothing is selected, so the picture does not move.
 - **Trim** by dragging a clip's left or right edge. **Move** it by dragging, also onto another track. Clips snap to each other and to the playhead; the **Snap** button under the timeline turns that off and on.
 - **Split** with **S** at the playhead: the selected clip, or every track when nothing is selected. **Delete** removes the selected clip.
 - **Undo** and **Redo** (Ctrl+Z, Ctrl+Y) cover every change.
 - Zoom the timeline with **=** and **-**, and **0** fits it all.
+- Zoom the **canvas view** with the mouse wheel over the picture, or the **−** and **+** buttons at its bottom right (Ctrl+Shift+= and Ctrl+Shift+-), from 10% to 800%. Zoomed out, you see the pasteboard around the frame: callouts, pictures and clips can wait there, dimmed, and are not exported until they move onto the frame. Drag off the frame or with the middle button to move the view; click the percentage (Ctrl+Shift+1) to fit the frame again. This changes only what you see, never the video.
+- **Frame** in the toolbar sets the project's size: HD, 720p, 1440p, 4K, vertical 9:16, square, 4:5, ultrawide, or a custom size. Export makes that size by default. A frame of another shape than 16:9 is that shape taken out of the canvas (**Custom size…** also sets where); the rest of the canvas is pasteboard, dimmed and not exported, and guides follow the frame.
 
 Press **F1** (or **Shortcuts**) for every keyboard shortcut.
 
@@ -65,6 +69,7 @@ Each of these is added at the playhead for 3 seconds, on a track of its own, and
 - **Zoom** (Z) adds a zoom clip: drag its box on the preview to choose what fills the frame. Zooms that touch pan from one to the next.
 - A recording made with CamAwesome knows where you clicked. Select it and press **Auto zoom** to zoom in on each click.
 - The recorded cursor is drawn smoothly, with rings on clicks. The recording's settings (**Cursor**, **Smooth**, **Click rings**) turn each of those off.
+- **Key callouts** shows the keyboard shortcuts pressed in a recording (such as Ctrl + S) as key caps, and the buttons pressed on an Xbox or other XInput game controller (A, B, LT, D-pad ↑). Buttons pressed less than a quarter second apart show together as a combo, such as "A B LT". With two or more controllers, each is labelled P1, P2 and so on. Typing is never recorded.
 
 ### Motion
 
@@ -90,13 +95,20 @@ A selected video clip has **In** and **Out** transitions: dissolve, fade through
 
 Press **Export…** and choose:
 
-- **Shape**: landscape 16:9, or vertical 9:16 or square 1:1, either cropped to fill the frame or whole with bars.
+- **Shape**: landscape 16:9, or vertical 9:16 or square 1:1, either cropped to fill the frame or whole with bars. **Follows the cursor** crops too, but moves with the recorded cursor like a camera operator: it holds still while the pointer moves about the middle and glides after it when it nears an edge. Where no recording with a cursor is on screen, the crop stays where it was.
 - **Frame rate**: 30, 60 or 120 fps.
 - **Quality**: smaller file, standard or high, or **Fit under a file size** for a chat or site with an upload limit. With that one, set **Largest file** (10 MB unless you change it) and the bitrate is picked so the whole video stays under it. A long video squeezed into a small size looks soft, so trim it or lower the size and frame rate first.
 - **Motion blur**: blur what moves, as a camera would. Slower to export.
 - **Captions**: in the picture, as a separate `.srt` file, both, or neither.
+- **Every shape**: to post one edit everywhere. After the shape you picked, CamAwesome saves the other two beside it, named with (16x9), (9x16) or (1x1). Cancel stops the rest.
+- **Chapters** (when the timeline has markers): one file per part between markers, named after your file, a number and the marker, such as `Lesson - 02 Setting up.mp4`. The part before the first marker is the intro. With **Every shape** too, each chapter comes in every shape.
 
 Then pick a file name. The export runs on the graphics card and the sound is mixed in.
+
+### Pictures
+
+- **Save frame…** saves the picture at the playhead as a PNG or JPEG, 1920 × 1080, as the export draws it.
+- **Marker frames…** shows when the timeline has markers (Ctrl+M adds one at the playhead). It saves the picture at every marker as a PNG in a folder you pick, named in order after the marker: `01 Title screen.png`, `02 Settings menu.png` and so on. Use it for the steps of a how-to, store page screenshots or release notes.
 
 ## Save, recover and reopen
 
