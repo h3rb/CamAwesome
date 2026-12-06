@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Entergalactic LC
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "camawesome/core/Cursor.hpp"
+#include "camawesome/core/CursorFollow.hpp"
 #include "camawesome/plugins/CursorShapes.hpp"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <cmath>
 #include <stdexcept>
 
 using namespace camawesome::core;
@@ -154,4 +156,38 @@ TEST_CASE("a clip hears the clicks in the part of the recording it shows, at the
     CHECK(clickTimes(path, 0, 0, 10'000'000).size() == 3);
     CHECK(CursorStyle::fromParams(Json{{"clickSound", true}}).clickSound);
     CHECK_FALSE(CursorStyle::fromParams(Json::object()).clickSound);
+}
+
+TEST_CASE("a following crop holds still near the middle, then glides after the cursor", "[core][cursor]")
+{
+    using camawesome::core::CursorFollow;
+    CursorFollow f;
+    f.visibleX = 0.3; // a 9:16 crop shows about a third of the 16:9 canvas across
+    f.visibleY = 1;
+    f.update(0.5, 0.9, 0);
+    CHECK(f.x == 0.5);
+    CHECK(f.y == 0.5); // nothing is cut top to bottom
+    // Inside the dead zone (0.075 each side): the crop stays put.
+    f.update(0.56, 0.5, 100'000'000);
+    CHECK(f.x == 0.5);
+    // Far to the right: it moves towards the cursor, eased, not in one jump.
+    f.update(0.9, 0.5, 200'000'000);
+    CHECK(f.x > 0.5);
+    CHECK(f.x < 0.9 - 0.075);
+    double last = f.x;
+    for (int i = 3; i < 60; ++i) {
+        f.update(0.9, 0.5, i * 100'000'000LL);
+        CHECK(f.x >= last);
+        last = f.x;
+    }
+    // Settled with the cursor at the dead zone's edge.
+    CHECK(std::abs(f.x - (0.9 - 0.075)) < 0.01);
+    // It never shows past the canvas's edge, however far the cursor goes.
+    for (int i = 60; i < 120; ++i) f.update(1.0, 0.5, i * 100'000'000LL);
+    CHECK(f.x <= 1 - 0.15 + 1e-9);
+    // The first reading puts the crop on the cursor at once, clamped to the canvas.
+    CursorFollow g;
+    g.visibleX = 0.3;
+    g.update(0.02, 0.5, 5'000'000'000LL);
+    CHECK(g.x == 0.15);
 }

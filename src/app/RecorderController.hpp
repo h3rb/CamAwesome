@@ -11,6 +11,7 @@
 
 #include <memory>
 #include <thread>
+#include <vector>
 
 namespace camawesome::recorder {
 class Session;
@@ -42,6 +43,8 @@ class RecorderController : public QObject {
     Q_PROPERTY(QString message READ message NOTIFY messageChanged)
     Q_PROPERTY(QString lastFile READ lastFile NOTIFY lastFileChanged)
     Q_PROPERTY(QStringList unfinished READ unfinished NOTIFY unfinishedChanged)
+    // Markers dropped during the current (or last) recording.
+    Q_PROPERTY(int markers READ markers NOTIFY markersChanged)
     // Set once: registers record.start, record.stop and record.status on the project's command bus, so
     // the CLI, the agent socket and the MCP server can drive the recorder like the Record button does.
     Q_PROPERTY(camawesome::app::ProjectController* project READ project WRITE setProject NOTIFY projectChanged)
@@ -65,6 +68,7 @@ public:
     QString message() const { return message_; }
     QString lastFile() const { return lastFile_; }
     QStringList unfinished() const { return unfinished_; }
+    int markers() const { return static_cast<int>(markers_.size()); }
     ProjectController* project() const { return project_; }
     void setProject(ProjectController* project);
 
@@ -81,6 +85,10 @@ public:
     // save is still running.
     Q_INVOKABLE bool saveReplay();
     Q_INVOKABLE void recoverUnfinished();
+    // Marks this moment of the recording, to find it again in the editor: saved next to the recording at
+    // once (ProjectController::markersPathFor), and put on the timeline with the recording. Returns the
+    // seconds from the start, or -1 when not recording (instant replay keeps no markers).
+    Q_INVOKABLE double addMarker();
 
 signals:
     void devicesChanged();
@@ -90,6 +98,7 @@ signals:
     void messageChanged();
     void lastFileChanged();
     void unfinishedChanged();
+    void markersChanged();
     void replaySavingChanged();
     void projectChanged();
     // A recording was closed without an error; `path` is the finished file.
@@ -115,6 +124,7 @@ private:
     QString message_;
     QString lastFile_;
     QStringList unfinished_;
+    std::vector<double> markers_;
     ProjectController* project_ = nullptr;
     std::unique_ptr<recorder::Session> session_;
     QTimer timer_;

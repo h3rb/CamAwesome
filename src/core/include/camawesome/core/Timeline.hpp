@@ -4,6 +4,7 @@
 
 #include "camawesome/core/CommandBus.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <string>
@@ -82,12 +83,43 @@ struct Marker {
     std::string label;
 };
 
+// Canvas units: everything is placed on a 1920x1080 canvas whatever the output size (clips, callouts, zooms).
+inline constexpr double kCanvasWidth = 1920;
+inline constexpr double kCanvasHeight = 1080;
+
+// The project's frame: the size it exports at, and so the part of the canvas that is the picture. A frame of
+// another shape than 16:9 is the part of the canvas that shape covers when it fills it (render::stageRect
+// with Framing::Fill), placed by focusX/Y (0..1: the middle by default). The rest of the canvas is the
+// pasteboard: it can hold things, but they are not exported.
+struct Canvas {
+    int width = 1920;
+    int height = 1080;
+    double focusX = 0.5;
+    double focusY = 0.5;
+    struct Rect {
+        double x = 0, y = 0, w = kCanvasWidth, h = kCanvasHeight;
+    };
+    // The frame's part of the canvas, in canvas units.
+    [[nodiscard]] Rect frame() const
+    {
+        const double aspect = static_cast<double>(width) / std::max(1, height);
+        Rect r;
+        if (aspect >= kCanvasWidth / kCanvasHeight) r.h = kCanvasWidth / aspect;
+        else r.w = kCanvasHeight * aspect;
+        r.x = std::clamp(focusX * kCanvasWidth - r.w / 2, 0.0, kCanvasWidth - r.w);
+        r.y = std::clamp(focusY * kCanvasHeight - r.h / 2, 0.0, kCanvasHeight - r.h);
+        return r;
+    }
+    [[nodiscard]] bool isDefault() const { return width == 1920 && height == 1080 && focusX == 0.5 && focusY == 0.5; }
+};
+
 struct Project {
     std::vector<Media> media;
     std::vector<Track> tracks;
     int nextId = 1; // ids are "m1", "t2", "c3": unique in the project, never reused
     Json look = Json::object(); // padding, radius, shadow, background (core/Look.hpp); empty: full frame
     std::vector<Marker> markers; // in time order
+    Canvas canvas;
 
     [[nodiscard]] Micros duration() const; // end of the last clip
     [[nodiscard]] const Media* findMedia(const std::string& id) const;

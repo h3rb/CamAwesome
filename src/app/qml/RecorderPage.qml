@@ -209,7 +209,22 @@ Pane {
             }
         }
 
+        // The settings scroll when the window is short (many audio devices make a long list); the Record
+        // row below them always stays in view. (The form inside keeps its old indentation.)
+        ScrollView {
+            id: formScroll
+            objectName: "recorderForm"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.preferredHeight: form.implicitHeight
+            Layout.maximumHeight: form.implicitHeight
+            Layout.minimumHeight: Math.min(form.implicitHeight, 160)
+            contentWidth: availableWidth
+            contentHeight: form.implicitHeight
+            clip: true
         GridLayout {
+            id: form
+            width: formScroll.availableWidth
             columns: 2
             columnSpacing: 16
             rowSpacing: 8
@@ -396,6 +411,7 @@ Pane {
                 }
             }
         }
+        }
 
         RowLayout {
             spacing: 16
@@ -427,12 +443,26 @@ Pane {
                 implicitHeight: 48
                 onClicked: rec.saveReplay()
             }
+            Button {
+                id: markerButton
+                objectName: "markerButton"
+                text: rec.markers > 0 ? qsTr("Marker (%1)").arg(rec.markers) : qsTr("Marker")
+                visible: rec.recording && !rec.replay
+                enabled: !rec.saving
+                font.pixelSize: 18
+                implicitHeight: 48
+                ToolTip.visible: hovered
+                ToolTip.delay: 600
+                ToolTip.text: qsTr("Mark this moment (Ctrl+Shift+F8 from any app). Markers go on the timeline with the recording, so you can jump back to them.")
+                onClicked: rec.addMarker()
+            }
             Label {
-                text: rec.replay ? (replayHotkey.registered ? qsTr("Ctrl+Shift+F9 from any app saves the replay")
+                text: rec.recording && !rec.replay ? (markerHotkey.registered ? qsTr("Ctrl+Shift+F8 from any app marks this moment")
+                                                                              : qsTr("Ctrl+Shift+F8 marks this moment"))
+                      : rec.replay ? (replayHotkey.registered ? qsTr("Ctrl+Shift+F9 from any app saves the replay")
                                                             : qsTr("Ctrl+Shift+F9 saves the replay"))
                                  : hotkey.registered ? qsTr("Ctrl+Shift+R from any app") : qsTr("Ctrl+Shift+R")
                 color: "#8b8b93"
-                visible: !rec.recording || rec.replay
             }
             Button {
                 text: qsTr("Open in preview")
@@ -471,7 +501,7 @@ Pane {
             text: rec.message
             color: "#c8c8cc"
         }
-        Item { Layout.fillHeight: true }
+        Item { Layout.fillHeight: true; Layout.preferredHeight: 0 } // takes what the form does not need
     }
 
     RegionPicker {
@@ -504,4 +534,13 @@ Pane {
         onActivated: rec.saveReplay()
     }
     Shortcut { sequence: "Ctrl+Shift+F9"; enabled: rec.replay && !replayHotkey.registered; onActivated: rec.saveReplay() }
+    // Drops a marker; held only while recording.
+    GlobalShortcut {
+        id: markerHotkey
+        objectName: "markerHotkey"
+        sequence: "Ctrl+Shift+F8"
+        enabled: rec.recording && !rec.replay
+        onActivated: rec.addMarker()
+    }
+    Shortcut { sequence: "Ctrl+Shift+F8"; enabled: rec.recording && !rec.replay && !markerHotkey.registered; onActivated: rec.addMarker() }
 }

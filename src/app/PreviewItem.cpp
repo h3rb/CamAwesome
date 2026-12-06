@@ -110,10 +110,16 @@ public:
         }
         const std::int64_t t = item->playheadNs();
         const QSize px = renderTarget() != nullptr ? renderTarget()->pixelSize() : QSize(1, 1);
-        // Letterbox a 16:9 canvas into the item.
-        QSizeF canvas(px.width(), px.width() * 9.0 / 16.0);
-        if (canvas.height() > px.height()) canvas = QSizeF(px.height() * 16.0 / 9.0, px.height());
-        QPointF origin((px.width() - canvas.width()) / 2, (px.height() - canvas.height()) / 2);
+        // The 16:9 canvas where the view puts it: letterboxed at scale 1, smaller or larger around it.
+        const QRectF projectFrame = item->frame();
+        const QRectF whole = PreviewItem::viewRect(QSizeF(px), item->viewScale_, item->viewCenter_, projectFrame);
+        QSizeF canvas = whole.size();
+        QPointF origin = whole.topLeft();
+        // Zoomed out or moved, or a frame smaller than the canvas: what lies off the frame shows too (the
+        // pasteboard; the editor dims it).
+        const double k = whole.width() / core::kCanvasWidth;
+        const QRectF frameOnScreen(origin + projectFrame.topLeft() * k, projectFrame.size() * k);
+        const bool pasteboard = !frameOnScreen.contains(QRectF(QPointF(0, 0), QSizeF(px)).adjusted(1, 1, -1, -1));
         // The project's look: the picture set in on a background, with rounded corners.
         const core::Look frameLook = item->project_ != nullptr ? core::lookOf(item->project_->project().look) : core::Look();
         backgroundCanvas_ = QRectF(origin, canvas);
@@ -204,7 +210,8 @@ public:
         captionShapes_.clear();
         for (const auto& c : item->captionClips_)
             if (t >= c.startNs && t < c.endNs) plugins::appendCaptionShapes(captionShapes_, c.text, frameLook.captions);
-        // Zoom: the view fills the letterboxed canvas, callouts included, and nothing spills past it.
+        // Zoom: the view fills the letterboxed canvas, callouts included, and nothing spills past it. With
+        // the pasteboard showing, everything draws wherever it is placed, off the frame too.
         clip_ = canvas_.toAlignedRect();
         core::ZoomMap zoom;
         zoom.left = origin.x();
@@ -217,6 +224,8 @@ public:
             };
             for (auto& l : layers_) l.rect = map(l.rect);
             canvas_ = map(canvas_);
+        } else if (pasteboard) {
+            clip_ = QRect(QPoint(0, 0), px);
         }
         log.uploadedFrames = compositor_ != nullptr ? compositor_->uploadedFrames() : 0;
         log.uploadedBytes = compositor_ != nullptr ? compositor_->uploadedBytes() : 0;
@@ -763,6 +772,94 @@ void PreviewItem::setSounds(const QVariantList& sounds)
     emit soundsChanged();
 }
 
+QRectF PreviewItem::frame() const
+{
+    if (project_ == nullptr) return {0, 0, core::kCanvasWidth, core::kCanvasHeight};
+    const core::Canvas::Rect f = project_->project().canvas.frame();
+    return {f.x, f.y, f.w, f.h};
+}
+
+QRectF PreviewItem::frameRect() const
+{
+    const QRectF c = canvasRect();
+    const QRectF f = frame();
+    const double k = c.width() / core::kCanvasWidth;
+    return {c.topLeft() + f.topLeft() * k, f.size() * k};
+}
+
+QRectF PreviewItem::viewRect(QSizeF size, double scale, QPointF center, QRectF frame)
+{
+    if (frame.width() <= 0 || frame.height() <= 0) frame = QRectF(0, 0, core::kCanvasWidth, core::kCanvasHeight);
+    const double unit = std::min(size.width() / frame.width(), size.height() / frame.height()) * scale;
+    return QRectF(size.width() / 2 - center.x() * unit, size.height() / 2 - center.y() * unit, core::kCanvasWidth * unit,
+                  core::kCanvasHeight * unit);
+}
+
+void PreviewItem::setViewScale(double scale)
+{
+    scale = std::clamp(scale, kMinViewScale, kMaxViewScale);
+    if (scale == viewScale_) return;
+    viewScale_ = scale;
+    emit viewChanged();
+    update();
+}
+
+void PreviewItem::setViewCenterX(double x)
+{
+    if (x == viewCenter_.x()) return;
+    viewCenter_.setX(x);
+    emit viewChanged();
+    update();
+}
+
+void PreviewItem::setViewCenterY(double y)
+{
+    if (y == viewCenter_.y()) return;
+    viewCenter_.setY(y);
+    emit viewChanged();
+    update();
+}
+
+void PreviewItem::zoomAt(double factor, double x, double y)
+{
+    const QRectF before = canvasRect();
+    if (before.width() <= 0) return;
+    const double scale = std::clamp(viewScale_ * factor, kMinViewScale, kMaxViewScale);
+    const double unitBefore = before.width() / core::kCanvasWidth;
+    const QPointF under((x - before.left()) / unitBefore, (y - before.top()) / unitBefore); // canvas point under (x, y)
+    const double unit = unitBefore * scale / viewScale_;
+    viewScale_ = scale;
+    viewCenter_ = QPointF(under.x() - (x - width() / 2) / unit, under.y() - (y - height() / 2) / unit);
+    // Back at the fitted size, snap to the middle, so "fit" is exactly fit.
+    if (std::abs(viewScale_ - 1) < 1e-6) viewCenter_ = frame().center();
+    emit viewChanged();
+    update();
+}
+
+void PreviewItem::panBy(double dx, double dy)
+{
+    const QRectF r = canvasRect();
+    if (r.width() <= 0) return;
+    const double unit = r.width() / core::kCanvasWidth;
+    viewCenter_ -= QPointF(dx / unit, dy / unit);
+    emit viewChanged();
+    update();
+}
+
+void PreviewItem::fitView()
+{
+    viewScale_ = 1;
+    viewCenter_ = frame().center();
+    emit viewChanged();
+    update();
+}
+
+void PreviewItem::geometryChange(const QRectF& newGeometry, const QRectF& oldGeometry)
+{
+    QQuickRhiItem::geometryChange(newGeometry, oldGeometry);
+    if (newGeometry.size() != oldGeometry.size()) emit viewChanged();
+}
+
 void PreviewItem::setMuted(bool muted)
 {
     if (muted_->exchange(muted) == muted) return;
@@ -812,7 +909,14 @@ void PreviewItem::setProject(ProjectController* project)
     if (project_ != nullptr || project == nullptr) return; // commands are registered once, on the first project
     project_ = project;
     emit projectChanged();
-    connect(project, &ProjectController::changed, this, [this] { update(); }); // a new look redraws at once
+    connect(project, &ProjectController::changed, this, [this] {
+        update(); // a new look redraws at once
+        // A new frame (project.set-canvas): fit it.
+        if (frame() != lastFrame_) {
+            lastFrame_ = frame();
+            fitView();
+        }
+    });
     core::CommandBus& bus = project->bus();
     const auto state = [this] {
         return core::Json{{"playing", playing_},
@@ -846,6 +950,27 @@ void PreviewItem::setProject(ProjectController* project)
                 core::CommandResult r;
                 r.value = state();
                 return r;
+            });
+    bus.add({"preview.view", "Zoom and move the editor's view of the canvas (only what the editor shows, not the video): "
+                             "scale 1 fits the frame, 0.25 shows four times as much around it; x, y: the canvas point in the middle. "
+                             "Returns the view and where the frame is in the preview (canvasRect, item pixels)",
+             core::Json::parse(R"({"type":"object","properties":{
+                 "scale":{"type":"number","minimum":0.1,"maximum":8},
+                 "x":{"type":"number"},"y":{"type":"number"},
+                 "fit":{"type":"boolean","default":false}},"additionalProperties":false})"),
+             false},
+            [this](const core::Json& a) {
+                if (a.value("fit", false)) fitView();
+                if (a.contains("scale")) setViewScale(a["scale"].get<double>());
+                if (a.contains("x")) setViewCenterX(a["x"].get<double>());
+                if (a.contains("y")) setViewCenterY(a["y"].get<double>());
+                const QRectF r = canvasRect();
+                const QRectF f = frameRect();
+                core::CommandResult out;
+                out.value = {{"scale", viewScale_}, {"x", viewCenter_.x()}, {"y", viewCenter_.y()},
+                             {"canvasRect", {{"x", r.x()}, {"y", r.y()}, {"width", r.width()}, {"height", r.height()}}},
+                             {"frameRect", {{"x", f.x()}, {"y", f.y()}, {"width", f.width()}, {"height", f.height()}}}};
+                return out;
             });
     bus.add({"preview.status", "The preview's playhead, and where its sound goes",
              core::Json::parse(R"({"type":"object","additionalProperties":false})"), false},

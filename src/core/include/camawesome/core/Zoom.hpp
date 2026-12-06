@@ -15,10 +15,6 @@ namespace camawesome::core {
 // whole picture at its start and back out at its end. The preview and the export both draw through
 // zoomViewAt(), so they always agree.
 
-// Canvas units: the picture is 1920x1080 whatever the output size, as for callouts.
-inline constexpr double kCanvasWidth = 1920;
-inline constexpr double kCanvasHeight = 1080;
-
 struct ZoomRegion {
     std::int64_t startNs = 0;
     std::int64_t endNs = 0;

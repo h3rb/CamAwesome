@@ -33,9 +33,17 @@ The check for the second one: per-second tone levels in the export match the edi
 
 ## Other shapes and frame rates
 
-The timeline is a 16:9 canvas. An export of another shape (1080 x 1920 for phones, 1080 x 1080 for feeds) places that canvas in the frame with `render::stageRect`: `fit` shows all of it as large as it fits, centred, with black bars, and nothing (a slide, a zoom) spills into the bars; `fill` covers the frame and cuts off what does not fit, keeping `focusX`, `focusY` in view (the middle by default). Everything drawn on the canvas (video, cursors, callouts and other plugins, zooms) moves with it. Captions instead are drawn larger in a tall frame (their 16:9 canvas is half as wide again as the frame, centred, so a full line still fits), a little above its bottom edge. A 16:9 size is exactly as before.
+The timeline is a 16:9 canvas. An export of another shape (1080 x 1920 for phones, 1080 x 1080 for feeds) places that canvas in the frame with `render::stageRect`: `fit` shows all of it as large as it fits, centred, with black bars, and nothing (a slide, a zoom) spills into the bars; `fill` covers the frame and cuts off what does not fit, keeping `focusX`, `focusY` in view (the middle by default). `framing: "follow"` (`ExportOptions::followCursor`) fills too, but moves the crop with the recorded cursor of the top recording on screen, mapped through its track place, motion and any zoom: `core::CursorFollow` holds it still while the pointer is within a quarter of the visible width of the middle, eases after it over about 0.4 s, and never shows past the canvas's edges. With no recorded cursor on screen it stays where it was. Everything drawn on the canvas (video, cursors, callouts and other plugins, zooms) moves with it. Captions instead are drawn larger in a tall frame (their 16:9 canvas is half as wide again as the frame, centred, so a full line still fits), a little above its bottom edge. A 16:9 size is exactly as before.
 
 In the app, the export settings pick Landscape 16:9, Vertical 9:16 (cropped or whole) or Square 1:1 (cropped or whole), and 30, 60 or 120 fps. 120 fps keeps every frame of a 120 fps recording; with slower sources frames repeat.
+
+### Every shape at once
+
+`ExportController::queueShapes` (the export dialog's **Every shape** box, or `export.queue-shapes` while an export runs) queues the running export again in other shapes. Each copy keeps every other setting, adds its suffix to the file name and scales the bitrate with its area; they run one after another, and an error or Cancel drops the rest of the queue. The dialog queues the two shapes not picked: landscape is always `fit`, and vertical and square follow the picked framing when it was a whole (`fit`) non-landscape shape, else `fill`.
+
+### One file per chapter
+
+`ExportController::chapterParts` cuts an export at every marker inside its range into one export per chapter, named `<file> - NN <chapter>.<ext>` (Intro before the first marker, else the marker's label or "Chapter N", with the characters Windows refuses dropped). A marker within half a second of the start names the first chapter instead of cutting, and one within half a second of the end or of the previous cut is skipped. `start()` does this when `splitChapters` is set (the dialog's **Chapters** box), and `export.start` with `chapters: true`: the first chapter starts and the rest wait in the same queue as the shapes, and `queueShapes` repeats every chapter in each shape. With a size target (`quality: "size"`) every file of the queue, each chapter and shape, is fitted under it on its own.
 
 ## Motion blur
 
